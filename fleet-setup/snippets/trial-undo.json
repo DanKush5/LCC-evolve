@@ -1,0 +1,4 @@
+{
+    "$comment": "Turns fleet mode off again on the RTX 5070 PC (back to exactly the old single-PC behaviour).",
+    "fleet": { "enabled": false }
+}

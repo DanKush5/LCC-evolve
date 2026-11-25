@@ -1,0 +1,28 @@
+{
+    "$comment": "RX 6600 PC as a WORKER. Replace <PC6600-IP> (e.g. 192.168.1.21) and <PHYSICAL-CORES> (a number, no quotes: see 02-pc6600-worker.md step 6.2).",
+    "server": {
+        "exe": "runtime/llama.cpp/llama-server.exe",
+        "model": "models/Qwen3.5-9B-Q4_K_M.gguf",
+        "host": "127.0.0.1",
+        "port": 8088,
+        "ctx": 49152,
+        "parallel": 4,
+        "threads": "<PHYSICAL-CORES>",
+        "extraArgs": ["-ngl", "99", "-fa", "on", "--jinja", "-b", "2048", "-ub", "1024", "--kv-unified",
+                      "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--cache-ram", "8192",
+                      "--reasoning-budget", "3000", "--offline", "--no-webui", "--no-ui-mcp-proxy",
+                      "--cors-origins", "http://127.0.0.1:8088"],
+        "startTimeoutSec": 300,
+        "env": {},
+        "vision": false
+    },
+    "coordination": { "maxActiveTasks": 4 },
+    "worker": {
+        "host": "<PC6600-IP>",
+        "port": 8090,
+        "name": "pc6600",
+        "jobs": { "enabled": true, "max": 2 },
+        "autoPause": { "enabled": true }
+    },
+    "fleet": { "enabled": false }
+}

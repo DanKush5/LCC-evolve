@@ -1,0 +1,16 @@
+{
+    "$comment": "PHASE B: the MSI laptop is the orchestrator (no model of its own). Replace the 4 placeholders with the worksheet values.",
+    "fleet": {
+        "enabled": true,
+        "useLocal": false,
+        "machines": [
+            { "name": "pc5070", "host": "<PC5070-IP>", "port": 8090, "mac": "<PC5070-MAC>",
+              "model": { "tasks": 8, "vision": false }, "jobs": { "rank": 2 } },
+            { "name": "pc6600", "host": "<PC6600-IP>", "port": 8090, "mac": "<PC6600-MAC>",
+              "model": { "tasks": 4, "maxTaskCtx": 40000 }, "jobs": { "rank": 1 } }
+        ],
+        "wake": { "quietHours": "23:30-07:30" },
+        "jobs": { "route": "auto" }
+    },
+    "power": { "sleepWhenIdle": false }
+}

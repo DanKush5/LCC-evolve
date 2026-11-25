@@ -1,0 +1,14 @@
+{
+    "$comment": "PHASE A trial: the RTX 5070 PC stays the orchestrator (Claude + repo + its own model) and borrows the RX 6600 PC. CPU jobs stay on this PC (best CPU) unless you add --on pc6600. Replace <PC6600-IP> and <PC6600-MAC> (e.g. A1-B2-C3-D4-E5-F6).",
+    "fleet": {
+        "enabled": true,
+        "useLocal": true,
+        "local": { "tasks": 8 },
+        "machines": [
+            { "name": "pc6600", "host": "<PC6600-IP>", "port": 8090, "mac": "<PC6600-MAC>",
+              "model": { "tasks": 4, "maxTaskCtx": 40000 }, "jobs": { "rank": 1 } }
+        ],
+        "wake": { "quietHours": "23:30-07:30" },
+        "jobs": { "route": "local" }
+    }
+}

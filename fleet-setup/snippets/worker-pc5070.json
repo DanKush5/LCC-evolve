@@ -1,0 +1,11 @@
+{
+    "$comment": "RTX 5070 PC as a WORKER (phase B). Replace <PC5070-IP> with the fixed IP from the worksheet, e.g. 192.168.1.20.",
+    "worker": {
+        "host": "<PC5070-IP>",
+        "port": 8090,
+        "name": "pc5070",
+        "jobs": { "enabled": true, "max": 2 },
+        "autoPause": { "enabled": true }
+    },
+    "fleet": { "enabled": false }
+}
