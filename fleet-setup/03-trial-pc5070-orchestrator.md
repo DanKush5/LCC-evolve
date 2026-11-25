@@ -47,7 +47,7 @@ lc sh --on pc6600 -- "npm run typecheck"
 
 ## Step 4: Use it normally for a while
 
-Work as usual: Claude, `lc run` waves, leads. Model requests now spread over both PCs (up to 8 + 4 at once).
+Work as usual: Claude, `lc run` waves, leads. Model requests now spread over both PCs (up to 8 + 6 tasks at once).
 To see it working while a wave runs:
 ```powershell
 lc fleet status

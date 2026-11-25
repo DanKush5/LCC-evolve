@@ -7,7 +7,7 @@
             { "name": "pc5070", "host": "<PC5070-IP>", "port": 8090, "mac": "<PC5070-MAC>",
               "model": { "tasks": 8, "vision": false }, "jobs": { "rank": 2 } },
             { "name": "pc6600", "host": "<PC6600-IP>", "port": 8090, "mac": "<PC6600-MAC>",
-              "model": { "tasks": 4, "maxTaskCtx": 40000 }, "jobs": { "rank": 1 } }
+              "model": { "tasks": 6, "maxTaskCtx": 40000 }, "jobs": { "rank": 1 } }
         ],
         "wake": { "quietHours": "23:30-07:30" },
         "jobs": { "route": "auto" }

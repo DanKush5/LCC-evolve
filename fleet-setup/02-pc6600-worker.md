@@ -108,6 +108,33 @@ Plug in the USB stick. In **PowerShell**:
 
 ## Part 5: Test the model on this PC
 
+The settings give this PC **6 slots sharing a 64k-token context pool**. The pool is what lets several tasks run at
+once; normal lc tasks use ~10-20k tokens each, and the big ones go to the RTX 5070.
+
+How it fits in 8 GB (estimates scaled from the RTX 5070's measurements; Vulkan may differ a little):
+
+| Part | VRAM |
+|---|---|
+| Model weights | ~5.3 GB |
+| Working buffers at `-ub 1024` (runtime + one prompt chunk) | ~0.9-1.1 GB |
+| 6 slots' own state (~50 MB each) | ~0.3 GB |
+| Pool: 64k tokens (q8_0 K + q4_0 V, ~19 KB per token) | ~1.2 GB |
+| **Total** | **~7.7-7.9 GB** |
+
+That is tight on an 8 GB card, so it only fits if Windows' desktop does not also sit on the card (step 0).
+
+0. **Free the card from the desktop (recommended):**
+   1. Check whether the CPU has built-in graphics:
+      ```powershell
+      Get-CimInstance Win32_VideoController | Format-Table Name, AdapterRAM
+      ```
+      If you see a second entry besides the RX 6600 (e.g. "AMD Radeon(TM) Graphics" or "Intel UHD/Iris"), it has
+      built-in graphics.
+   2. In that case, plug the monitor cable into the **motherboard's** HDMI/DisplayPort instead of the graphics card.
+      If the motherboard port shows nothing, enable the built-in graphics in the BIOS: usually "IGD Multi-Monitor",
+      "iGPU" or "Integrated Graphics" = Enabled.
+   3. This frees ~0.5-1 GB on the RX 6600.
+   4. If you game on this PC, plug back into the card for gaming. The worker is paused then anyway.
 1. Open Task Manager (Ctrl+Shift+Esc) -> Performance -> GPU, so you can watch the memory.
 2. Start the model:
    ```powershell
@@ -132,10 +159,22 @@ Plug in the USB stick. In **PowerShell**:
   ```powershell
   Get-Content "$env:USERPROFILE\local-coder\logs\server.log" -Tail 30
   ```
-- **The log mentions cache type / unsupported / KV:** in `worker-pc6600.json` delete the four entries
-  `"--cache-type-k", "q8_0", "--cache-type-v", "q8_0",`, apply again (step 4.4) and retry.
-- **Out of memory, or Shared GPU memory climbs:** change `"ctx": 49152` to `"ctx": 32768`. Apply again and
-  retry.
+- **The log mentions cache type / unsupported / KV:** in `worker-pc6600.json` change the `"q4_0"` after
+  `"--cache-type-v"` to `"q8_0"` and `"ctx": 65536` to `"ctx": 49152`. Apply again (step 4.4) and retry.
+- **Out of memory, or Shared GPU memory climbs:** work down this ladder, one rung at a time. Apply again and retry
+  after each change; stop at the first rung that fits:
+  1. If you have not done step 0 (monitor on the motherboard), do it first.
+  2. `"-ub", "1024"` -> `"-ub", "512"`. Reading long prompts gets a little slower; generation is unchanged.
+  3. `"ctx": 65536` -> `"ctx": 49152`. Keep `"parallel": 6`.
+  - Lower `"parallel"` (to 5) only as a last resort. Each slot costs ~50 MB, while 16k tokens of pool cost ~0.3 GB,
+    so the pool is the bigger lever.
+- **If it fits with room to spare** (Dedicated GPU memory under ~7.3 GB while busy): try `"ctx": 81920` for more
+  tasks at once.
+- **Check that it really is fast with several tasks**, not just one. From the RTX 5070 PC (after 03 step 2), or here:
+  ```powershell
+  lc health --gen
+  ```
+  Then, during a normal wave, see `lc fleet status` on the orchestrator. Up to `6 busy` on pc6600 is the goal.
 
 ## Part 6: Firewall, shortcuts, start the worker
 

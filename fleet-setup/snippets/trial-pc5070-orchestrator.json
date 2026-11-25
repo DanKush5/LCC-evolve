@@ -6,7 +6,7 @@
         "local": { "tasks": 8 },
         "machines": [
             { "name": "pc6600", "host": "<PC6600-IP>", "port": 8090, "mac": "<PC6600-MAC>",
-              "model": { "tasks": 4, "maxTaskCtx": 40000 }, "jobs": { "rank": 1 } }
+              "model": { "tasks": 6, "maxTaskCtx": 40000 }, "jobs": { "rank": 1 } }
         ],
         "wake": { "quietHours": "23:30-07:30" },
         "jobs": { "route": "local" }
