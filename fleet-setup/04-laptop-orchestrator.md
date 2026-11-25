@@ -84,16 +84,25 @@ In **PowerShell** on the RTX 5070 PC (`E:` = the USB stick):
    ```powershell
    robocopy "$env:USERPROFILE\local-coder" E:\lc-transfer\local-coder /E /XD models runtime state logs chats archive .lc fleet-ws /XF api-key.txt *.bak-*
    ```
-3. Copy lc's memory for the repo. These folders are not in git:
+3. Copy lc's memory for every repo. These folders are not in git. This copies `.lc` and `.lcmem` from each repo
+   under `C:\Git Repos` that has them:
    ```powershell
-   robocopy "C:\Git Repos\Crown-Hearth\.lc" E:\lc-transfer\repo-lc\.lc /E
-   robocopy "C:\Git Repos\Crown-Hearth\.lcmem" E:\lc-transfer\repo-lc\.lcmem /E
+   Get-ChildItem "C:\Git Repos" -Directory | ForEach-Object {
+     foreach ($d in '.lc', '.lcmem') {
+       if (Test-Path "$($_.FullName)\$d") { robocopy "$($_.FullName)\$d" "E:\lc-transfer\repo-lc\$($_.Name)\$d" /E /NFL /NDL }
+     }
+   }
    ```
-4. Copy your Claude Code settings and this project's memory:
+4. Copy your Claude Code rules, settings, agents and memory for all projects. The laptop becomes the only PC that
+   runs Claude Code, so it gets all of it; the desktops need none of it.
    ```powershell
    robocopy "$env:USERPROFILE\.claude" E:\lc-transfer\claude CLAUDE.md settings.json
-   robocopy "$env:USERPROFILE\.claude\projects\C--Git-Repos-Crown-Hearth\memory" E:\lc-transfer\claude\memory /E
+   robocopy "$env:USERPROFILE\.claude\agents" E:\lc-transfer\claude\agents /E
+   Get-ChildItem "$env:USERPROFILE\.claude\projects" -Directory | Where-Object {
+     (Test-Path "$($_.FullName)\memory") -and (Get-ChildItem "$($_.FullName)\memory" -File)
+   } | ForEach-Object { robocopy "$($_.FullName)\memory" "E:\lc-transfer\claude\projects\$($_.Name)\memory" /E /NFL /NDL }
    ```
+   The skills come with lc (step 2); `install.ps1` links them all on the laptop.
 5. Copy these setup files (fresh copy without your filled-in values):
    ```powershell
    robocopy "C:\Git Repos\LCC-evolve\fleet-setup" E:\lc-transfer\fleet-setup /E
@@ -109,22 +118,27 @@ Plug in the stick. In **PowerShell** on the laptop:
    powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\local-coder\install.ps1"
    ```
    Close PowerShell, open a new one.
-2. The repo, at the same path as before (paths in your notes and memory depend on it):
+2. The repos, at the same paths as before (Claude's memory is filed by folder path, so a repo in another folder
+   would not find its memory). Clone Crown-Hearth and any other repo you work on, then put lc's memory back:
    ```powershell
    New-Item -ItemType Directory -Force "C:\Git Repos" | Out-Null
    git clone <URL from Part 4 step 1> "C:\Git Repos\Crown-Hearth"
-   robocopy E:\lc-transfer\repo-lc\.lc "C:\Git Repos\Crown-Hearth\.lc" /E
-   robocopy E:\lc-transfer\repo-lc\.lcmem "C:\Git Repos\Crown-Hearth\.lcmem" /E
+   Get-ChildItem E:\lc-transfer\repo-lc -Directory | ForEach-Object {
+     if (Test-Path "C:\Git Repos\$($_.Name)") { robocopy $_.FullName "C:\Git Repos\$($_.Name)" /E /NFL /NDL }
+     else { Write-Host "not cloned yet, skipped: $($_.Name)" }
+   }
    cd "C:\Git Repos\Crown-Hearth"
    npm install
    ```
-   `npm install` is only for the rare local fallback; normal tests run on the desktops.
-3. Claude settings and memory:
+   `npm install` is only for the rare local fallback; normal tests run on the desktops. If a repo was reported as
+   skipped, clone it later and run the loop again.
+3. Claude rules, settings, agents and memory:
    ```powershell
-   New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\projects\C--Git-Repos-Crown-Hearth\memory" | Out-Null
-   robocopy E:\lc-transfer\claude "$env:USERPROFILE\.claude" CLAUDE.md settings.json
-   robocopy E:\lc-transfer\claude\memory "$env:USERPROFILE\.claude\projects\C--Git-Repos-Crown-Hearth\memory" /E
+   robocopy E:\lc-transfer\claude "$env:USERPROFILE\.claude" /E
+   Get-ChildItem "$env:USERPROFILE\.claude\skills"
    ```
+   The list must show `local-coder`, `qa`, `redteam` and `test-vms`. If one is missing, run `install.ps1` again
+   (step 1).
 4. **If your Windows user name on the laptop differs from the one on the RTX 5070 PC:** your global Claude
    instructions contain the old user-folder path.
    1. Open them:
