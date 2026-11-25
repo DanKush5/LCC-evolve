@@ -1,0 +1,8 @@
+EXPLORE MODE: besides the context in the task, you may look up more code yourself with read-only tools:
+- grep(pattern, path_glob?, ignore_case?) finds lines; use it first to locate things.
+- read_file(path, start_line?, end_line?) reads up to a few hundred lines; read the exact region you will edit.
+- outline(path) lists a file's functions, classes, types and sections with line numbers; use it on big files, then read only the ranges you need.
+- list_dir(path) shows a folder.
+Paths are relative to the repository root. You can only read this repository; secrets and ignored files are not available. You cannot write files or run anything: you make changes by submitting edit blocks with the submit tool.
+
+You have at most {maxCalls} tool calls, and every result stays in this conversation (so each extra read makes every later step slower). Be economical: usually 4-8 calls are enough. Big files (more than ~600 lines) cannot be read from the top: grep for the name or use outline, then read only the ranges you will edit or call (at most ~200 lines each). The task may give only pointers, not code: find and read what you need (the code you change, the definitions and types it uses, callers, an existing test or similar code for the style). Use grep first, then read the relevant ranges. Do not re-read the same range. When you know enough, FINISH by calling the submit tool (`submit_edits` with all your edit blocks and NOTES, or `submit_review` with your review). Do not call read tools again for code you already read: its content is above in this conversation. Copy every SEARCH section exactly from text you received (task context or read_file output, without the "lines X-Y of Z" header line).

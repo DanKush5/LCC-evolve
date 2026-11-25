@@ -1,0 +1,10 @@
+{
+  "name": "openai",
+  "label": "OpenAI account (Codex CLI)",
+  "harness": "codex",
+  "agents": {
+    "architect": "astra",
+    "lead": "sol",
+    "checker": "luna"
+  }
+}

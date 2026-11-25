@@ -1,0 +1,45 @@
+{
+  "$comment": "Local model catalogue. minVramGB = comfortable full-GPU fit with useful context. url/sha256/sizeBytes verified 2026-11-24 (HEAD request: x-linked-etag = sha256, x-linked-size = bytes).",
+  "qwen3.5-9b": {
+    "label": "Qwen3.5 9B (Q4_K_M) - default",
+    "file": "Qwen3.5-9B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+    "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "sizeBytes": 5680522464,
+    "sizeGB": 5.7,
+    "minVramGB": 8,
+    "maxCtxPerSlot": 262144,
+    "thinking": true,
+    "server": {
+      "reasoningBudget": 3000
+    }
+  },
+  "qwen3.5-4b": {
+    "label": "Qwen3.5 4B (Q4_K_M) - small GPUs",
+    "file": "Qwen3.5-4B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+    "sizeBytes": 2740937888,
+    "sizeGB": 2.7,
+    "minVramGB": 4,
+    "maxCtxPerSlot": 262144,
+    "thinking": true,
+    "server": {
+      "reasoningBudget": 2000
+    }
+  },
+  "qwen3.6-35b-a3b": {
+    "label": "Qwen3.6 35B-A3B MoE (UD-Q4_K_XL) - 24 GB+ GPUs",
+    "file": "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+    "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+    "sha256": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
+    "sizeBytes": 22360456160,
+    "sizeGB": 22.4,
+    "minVramGB": 24,
+    "maxCtxPerSlot": 262144,
+    "thinking": true,
+    "server": {
+      "reasoningBudget": 3000
+    }
+  }
+}

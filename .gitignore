@@ -1,0 +1,19 @@
+# per-machine settings and data (never commit)
+/user.json
+/models/
+/runtime/llama.cpp/
+/runtime/browser/node_modules/
+/secrets/
+/state/
+/logs/
+/chats/
+/library/
+/archive/
+/qa-cards/
+/local/
+/dev/
+.lc/
+.lcmem/
+node_modules/
+*.log
+*.bak*

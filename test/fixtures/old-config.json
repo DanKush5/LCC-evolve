@@ -1,0 +1,11 @@
+{
+  "server": {
+    "exe": "runtime/llama.cpp/llama-server.exe",
+    "model": "models/x.gguf",
+    "ctx": 196608,
+    "parallel": 12,
+    "extraArgs": ["--cache-ram", "24576"]
+  },
+  "apiKeyFile": "state/key.txt",
+  "roles": {}
+}

@@ -1,0 +1,151 @@
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { HOME, writeUser, resolveConfig } from './config.mjs';
+import { sendJson, hostOk, tokenOk, readBody, serveStatic, probeUp, runLc, openBrowser } from './gui-http.mjs';
+import { buildPayload, applyUserChanges, lockChange, modelsInfo, readHw } from './gui-lib.mjs';
+import { fleetInfo, wakeMachines, makeKey, workerAction } from './gui-fleet.mjs';
+import { createCalibrator } from './gui-calib.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const guiDir = join(__dirname, '..', 'gui');
+const IDLE_MS = 30 * 60 * 1000;
+
+export function createGuiServer({ home = HOME, token, onActivity = () => {} } = {}) {
+  const calib = createCalibrator(home);
+  const server = http.createServer(async (req, res) => {
+    onActivity();
+    const port = server.address()?.port;
+    if (!hostOk(req, port)) return sendJson(res, 403, { error: 'bad host' });
+    const u = new URL(req.url, 'http://x');
+    if (!u.pathname.startsWith('/api/') && u.pathname !== '/') {
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        return serveStatic(guiDir, u.pathname, res);
+      }
+      return sendJson(res, 405, { error: 'method not allowed' });
+    }
+    if (u.pathname === '/') return serveStatic(guiDir, '/', res);
+    if (u.pathname.startsWith('/api/')) {
+      if (!tokenOk(req, token)) return sendJson(res, 401, { error: 'token required' });
+      return handleApi(req, res, u, calib, home);
+    }
+    return sendJson(res, 404, { error: 'not found' });
+  });
+  return server;
+}
+
+async function handleApi(req, res, u, calib, home) {
+  try {
+    const method = req.method;
+    switch (method) {
+      case 'GET':
+        if (u.pathname === '/api/config') {
+          const cfg = resolveConfig({ home });
+          const serverUp = await probeUp(cfg.server.host, cfg.server.port);
+          const calibAvail = await calib.available();
+          const payload = { ...buildPayload(home), serverUp, calibrateAvailable: calibAvail };
+          return sendJson(res, 200, payload);
+        }
+        if (u.pathname === '/api/models') return sendJson(res, 200, modelsInfo(home));
+        if (u.pathname === '/api/hw') {
+          const refresh = u.searchParams.get('refresh') === '1';
+          const hw = await readHw(home, refresh);
+          return sendJson(res, 200, { hw });
+        }
+        if (u.pathname === '/api/calibrate') {
+          const since = Number(u.searchParams.get('since')) || 0;
+          const state = await calib.poll(since);
+          return sendJson(res, 200, state);
+        }
+        if (u.pathname === '/api/fleet') return sendJson(res, 200, await fleetInfo(home));
+        if (u.pathname === '/api/server') {
+          const cfg = resolveConfig({ home });
+          const up = await probeUp(cfg.server.host, cfg.server.port);
+          return sendJson(res, 200, { up, url: `http://${cfg.server.host}:${cfg.server.port}` });
+        }
+        break;
+      case 'PUT':
+        if (u.pathname === '/api/user') {
+          const body = await readBody(req);
+          const r = applyUserChanges(home, body);
+          if (!r.ok) return sendJson(res, 400, { error: 'invalid settings', errors: r.errors });
+          writeUser(r.user, home);
+          const cfg = resolveConfig({ home });
+          const serverUp = await probeUp(cfg.server.host, cfg.server.port);
+          const calibAvail = await calib.available();
+          const payload = { ...buildPayload(home), serverUp, calibrateAvailable: calibAvail };
+          return sendJson(res, 200, payload);
+        }
+        break;
+      case 'POST':
+        if (u.pathname === '/api/lock') {
+          const body = await readBody(req);
+          const r = lockChange(home, body.key, !!body.locked);
+          if (!r.ok) return sendJson(res, 400, { error: r.error });
+          writeUser(r.user, home);
+          return sendJson(res, 200, { locked: r.user.locked || [] });
+        }
+        if (u.pathname === '/api/fleet/wake') {
+          const body = await readBody(req);
+          const r = await wakeMachines(home, body.name);
+          return sendJson(res, r.status, r.body);
+        }
+        if (u.pathname === '/api/fleet/key') return sendJson(res, 200, makeKey(home));
+        if (u.pathname.startsWith('/api/worker/')) {
+          const r = await workerAction(home, u.pathname.slice('/api/worker/'.length));
+          return sendJson(res, r.status, r.body);
+        }
+        if (u.pathname === '/api/calibrate') {
+          const body = await readBody(req);
+          const r = await calib.start({ mode: body.mode, minutes: body.minutes });
+          return sendJson(res, r.status, r.body);
+        }
+        if (u.pathname === '/api/calibrate/abort') {
+          await calib.abort();
+          return sendJson(res, 200, { ok: true });
+        }
+        if (u.pathname === '/api/server/start' || u.pathname === '/api/server/stop') {
+          const cmd = u.pathname.endsWith('/start') ? 'start' : 'stop';
+          const r = await runLc(home, cmd);
+          return sendJson(res, 200, r);
+        }
+        break;
+      default:
+        return sendJson(res, 405, { error: 'method not allowed' });
+    }
+    return sendJson(res, 404, { error: 'not found' });
+  } catch (err) {
+    if (res.headersSent) { res.destroy(); return; }
+    if (err.status === 413 || err.message === 'body too large') {
+      res.writeHead(413, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'body too large' }));
+    } else {
+      console.error('API error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+  }
+}
+
+export async function main(argv = []) {
+  const noOpen = argv.includes('--no-open');
+  const portStr = argv.find(a => a.startsWith('--port='))?.split('=')[1];
+  const port = portStr ? parseInt(portStr, 10) : 0;
+  const token = crypto.randomBytes(16).toString('hex');
+  let idleTimer;
+  const stop = () => { clearTimeout(idleTimer); process.exit(0); };
+  const onActivity = () => { clearTimeout(idleTimer); idleTimer = setTimeout(stop, IDLE_MS); };
+  onActivity();
+  const server = createGuiServer({ home: HOME, token, onActivity });
+  server.listen(port, '127.0.0.1');
+  await new Promise(r => server.once('listening', r));
+  const url = `http://127.0.0.1:${server.address().port}/?t=${token}`;
+  console.log(`lc gui: ${url}`);
+  if (!noOpen) await openBrowser(url);
+  const sig = (s) => new Promise(r => process.on(s, () => r()));
+  await Promise.all([sig('SIGINT'), sig('SIGTERM')]);
+  await new Promise(r => server.close(r));
+  return 0;
+}

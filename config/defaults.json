@@ -1,0 +1,379 @@
+{
+  "$comment": "Shipped defaults. Do not edit per machine: use user.json (lc gui / lc config set).",
+  "profile": "anthropic",
+  "harness": "claude-code",
+  "agents": {
+    "architect": null,
+    "lead": null,
+    "checker": null
+  },
+  "server": {
+    "exe": "runtime/llama.cpp/llama-server.exe",
+    "backend": "auto",
+    "model": "qwen3.5-9b",
+    "host": "127.0.0.1",
+    "port": 8088,
+    "ctx": "auto",
+    "parallel": "auto",
+    "threads": "auto",
+    "ngl": 99,
+    "flashAttn": "on",
+    "batch": "auto",
+    "ubatch": "auto",
+    "kvUnified": true,
+    "cacheTypeK": "q8_0",
+    "cacheTypeV": "q8_0",
+    "cacheRamMB": "auto",
+    "reasoningBudget": -1,
+    "prio": 2,
+    "extraArgs": [
+      "--jinja",
+      "--offline",
+      "--no-webui",
+      "--no-ui-mcp-proxy"
+    ],
+    "startTimeoutSec": 240,
+    "env": {},
+    "vision": false
+  },
+  "limits": {
+    "maxVramPct": 95,
+    "maxVramMB": null,
+    "maxRamPct": 50,
+    "reserveRamMB": 6144,
+    "maxCpuPct": 85,
+    "maxThreads": null
+  },
+  "orchestration": {
+    "leads": "auto",
+    "maxLeads": 6,
+    "tasksPerWave": "auto",
+    "minTasksPerWave": 2,
+    "maxTasksPerWave": 6,
+    "parallelWaves": "auto"
+  },
+  "downloads": {
+    "llamaCppRepo": "ggml-org/llama.cpp",
+    "llamaCppTag": "b12198"
+  },
+  "apiKeyFile": "secrets/api-key.txt",
+  "requestTimeoutSec": 10800,
+  "autoRepair": 1,
+  "coordination": {
+    "maxActiveTasks": "auto",
+    "maxPerAgentWhenBusy": 4,
+    "claimTtlMin": 120,
+    "handShareWarn": 0.25,
+    "handLinesAllowance": 15,
+    "noTaskWarnMin": 5,
+    "kvAdmission": {
+      "enabled": true,
+      "poolPct": 0.85,
+      "hardPct": 0.95,
+      "reserveTokens": 20000
+    }
+  },
+  "browser": {
+    "maxToolCalls": 80,
+    "maxOutputChars": 6000,
+    "actionTimeoutMs": 15000,
+    "viewport": "1280x720"
+  },
+  "explore": {
+    "defaultOn": true,
+    "maxCalls": 14,
+    "maxReadLines": 400,
+    "maxChars": 60000,
+    "maxGrepHits": 60,
+    "bigFileLines": 600,
+    "bigReadLines": 200,
+    "defaultReadLines": 120,
+    "maxSymbolLines": 200
+  },
+  "roles": {
+    "coder": {
+      "prompt": "prompts/coder.md",
+      "think": "auto",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "max_tokens": 24000
+    },
+    "fixer": {
+      "prompt": "prompts/fixer.md",
+      "think": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "max_tokens": 24000
+    },
+    "tester": {
+      "prompt": "prompts/tester.md",
+      "think": "auto",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "max_tokens": 24000
+    },
+    "reviewer": {
+      "prompt": "prompts/reviewer.md",
+      "think": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "max_tokens": 8000
+    },
+    "scout": {
+      "prompt": "prompts/scout.md",
+      "think": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "max_tokens": 8000
+    },
+    "planner": {
+      "prompt": "prompts/planner.md",
+      "think": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "max_tokens": 20000
+    },
+    "memory": {
+      "prompt": "prompts/memory.md",
+      "think": true,
+      "temperature": 0.4,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 6000
+    },
+    "builder": {
+      "prompt": "prompts/builder.md",
+      "think": true,
+      "temperature": 0.4,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 6000
+    },
+    "analyst": {
+      "prompt": "prompts/analyst.md",
+      "think": true,
+      "temperature": 0.5,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 8000
+    },
+    "qa": {
+      "prompt": "prompts/qa.md",
+      "think": true,
+      "temperature": 0.4,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 8000
+    },
+    "vmtest": {
+      "prompt": "prompts/vmtest.md",
+      "think": true,
+      "temperature": 0.4,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 8000
+    },
+    "browsertest": {
+      "prompt": "prompts/browsertest.md",
+      "think": true,
+      "temperature": 0.4,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 8000
+    },
+    "hunter": {
+      "prompt": "prompts/hunter.md",
+      "think": true,
+      "temperature": 0.7,
+      "top_p": 0.95,
+      "top_k": 40,
+      "max_tokens": 12000
+    },
+    "attacker": {
+      "prompt": "prompts/attacker.md",
+      "think": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 40,
+      "max_tokens": 12000
+    },
+    "judge": {
+      "prompt": "prompts/judge.md",
+      "think": true,
+      "temperature": 0.4,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 12000
+    },
+    "citer": {
+      "prompt": "prompts/citer.md",
+      "think": false,
+      "temperature": 0.2,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 600
+    },
+    "reporter": {
+      "prompt": "prompts/reporter.md",
+      "think": false,
+      "temperature": 0.3,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 3000
+    },
+    "sectioner": {
+      "prompt": "prompts/sectioner.md",
+      "think": false,
+      "temperature": 0.3,
+      "top_p": 0.9,
+      "top_k": 20,
+      "max_tokens": 4000
+    }
+  },
+  "loop": "v4",
+  "loopV4": {
+    "candidates": 2,
+    "smallCandidates": 1,
+    "retryCandidates": 3,
+    "maxRounds": 2,
+    "judgePatchMaxLines": 40,
+    "maxChainTokens": 400000,
+    "temperatures": [
+      0.6,
+      0.85,
+      0.45
+    ],
+    "writerMaxTokens": 32000,
+    "writerExploreCalls": 10,
+    "topUpCalls": 4,
+    "sharedScout": true,
+    "citer": true,
+    "citerMaxTokens": 600,
+    "maxAttempts": 3
+  },
+  "reviewByDefault": true,
+  "memory": {
+    "enabled": true,
+    "autoLearn": true,
+    "maxPromptChars": 4000,
+    "maxEntriesPerFile": 40,
+    "maxFiles": 60,
+    "maxEntryChars": 400,
+    "version": 2
+  },
+  "vm": {
+    "cpuShare": 0.2,
+    "memoryMB": 4096,
+    "maxTotalShare": 0.6,
+    "ramReserveMB": 6144,
+    "maxHostCpuLoad": 85,
+    "vmRoot": "C:/lc-vms",
+    "baseVhdx": "C:/lc-vms/base/win-base.vhdx",
+    "checkpoint": "clean",
+    "credFile": "secrets/vm-cred.xml",
+    "execTimeoutSec": 600,
+    "maxOutputChars": 20000,
+    "leaseTtlMin": 240,
+    "guestDir": "C:/lc",
+    "maxToolCalls": 60,
+    "secureBoot": false,
+    "count": 3
+  },
+  "redteam": {
+    "redactForClaude": true,
+    "maxLineChars": 200
+  },
+  "lockdown": {
+    "extraPrograms": []
+  },
+  "improve": {
+    "enabled": true,
+    "autoApply": true,
+    "minNewChats": 3,
+    "minIntervalHours": 24,
+    "maxCheckerCallsPerRun": 4,
+    "maxRefinerCalls": 3,
+    "maxJudgeProposals": 6,
+    "maxDiffLines": 40,
+    "coreMaxBytes": 5120,
+    "analystModel": null,
+    "timeoutSec": 300,
+    "measureMinChats": 2,
+    "humanOnly": ["setup/**", "vm/**", "config/profiles/**", "bin/agentcli.mjs", "bin/improve*.mjs", "bin/power.mjs", "bin/redteam.mjs", "bin/lockdown*", "skill/redteam/SCOPE.md", "test/improve*.mjs", "install.ps1", "setup.ps1", "**/*lockdown*", "**/*secret*"],
+    "distill": {
+      "enabled": true,
+      "minFailRate": 0.3,
+      "minLessons": 5,
+      "minTasks": 5,
+      "windowDays": 30,
+      "maxRunsPerDay": 1,
+      "tokenBudget": 60000,
+      "maxIterations": 3,
+      "notLocalBelow": 0.25,
+      "noopAbove": 0.9,
+      "maxDiffLines": 150,
+      "benchDir": "tools/bench",
+      "skills": {}
+    }
+  },
+  "power": {
+    "enabled": true,
+    "serverIdleMin": 30,
+    "sleepWhenIdle": false,
+    "sleepIdleMin": 30,
+    "keepAwakeWhileWorking": true,
+    "cpuBusyPct": 25,
+    "gpuBusyPct": 15,
+    "tickSec": 60,
+    "ignoreShellPattern": "mcp|npx|uvx",
+    "recycleAboveGB": "auto",
+    "recycleIdleMin": 3,
+    "recycleGrowthGB": "auto",
+    "recycleAtWaveEnd": true
+  },
+  "autofix": true,
+  "check": {
+    "slotsPerVm": 8,
+    "timeoutSec": 300,
+    "maxRounds": 2,
+    "maxRuns": 6,
+    "maxOutputChars": 6000,
+    "maxFileMB": 3,
+    "selfTest": true,
+    "selfTestRuns": 4,
+    "maxRunsPerVm": 3,
+    "idleStopMin": 5
+  },
+  "sections": {
+    "auto": true,
+    "maxFileLines": 1500,
+    "minOversized": 3,
+    "maxSectionLines": 300,
+    "hugeSectionLines": 1000,
+    "chunkLines": 2000,
+    "targetMin": 80,
+    "targetMax": 220
+  },
+  "report": true,
+  "compact": {
+    "enabled": true,
+    "thresholdTokens": 14000,
+    "keepTurns": 4,
+    "minToolChars": 1500,
+    "minReasoningChars": 700,
+    "maxSections": 12,
+    "concurrency": 4,
+    "maxCompactions": 3
+  },
+  "library": {
+    "autoLibrarian": true,
+    "librarianMinPending": 40,
+    "librarianMinGapMin": 15
+  }
+}

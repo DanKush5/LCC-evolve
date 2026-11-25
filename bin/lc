@@ -1,0 +1,12 @@
+#!/bin/sh
+# POSIX shim (Git Bash, WSL, Linux, macOS). Finds node: PATH, Program Files, state/node-path.txt (written by setup.ps1).
+here="$(dirname "$0")"
+if ! command -v node >/dev/null 2>&1; then
+  [ -x "/c/Program Files/nodejs/node.exe" ] && PATH="/c/Program Files/nodejs:$PATH"
+fi
+if ! command -v node >/dev/null 2>&1 && [ -f "$here/../state/node-path.txt" ]; then
+  np="$(tr -d '\r\n' < "$here/../state/node-path.txt")"
+  command -v cygpath >/dev/null 2>&1 && np="$(cygpath -u "$np")"
+  PATH="$(dirname "$np"):$PATH"
+fi
+exec node "$here/lc.mjs" "$@"

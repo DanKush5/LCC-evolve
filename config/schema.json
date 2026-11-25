@@ -1,0 +1,1303 @@
+{
+  "groups": [
+    "Accounts & agents",
+    "Local model",
+    "GPU & server",
+    "Limits",
+    "Calibration",
+    "Workers & queue",
+    "Loop",
+    "Exploration",
+    "Memory & library",
+    "VMs",
+    "Browser testing",
+    "Red team",
+    "Power & idle",
+    "Advanced"
+  ],
+  "keys": {
+    "profile": {
+      "group": "Accounts & agents",
+      "label": "Profile",
+      "help": "The AI provider profile to use for code generation.",
+      "type": "enum",
+      "options": ["anthropic", "openai"],
+      "advanced": false
+    },
+    "harness": {
+      "group": "Accounts & agents",
+      "label": "Harness",
+      "help": "The code execution harness to use for running code.",
+      "type": "enum",
+      "options": ["claude-code", "codex"],
+      "advanced": true
+    },
+    "locked": {
+      "group": "Calibration",
+      "label": "Locked",
+      "help": "Keys that should not be changed during calibration.",
+      "type": "list",
+      "advanced": true
+    },
+    "agents.architect": {
+      "group": "Accounts & agents",
+      "label": "Architect agent",
+      "help": "The architect agent to use for planning and design.",
+      "type": "string"
+    },
+    "agents.lead": {
+      "group": "Accounts & agents",
+      "label": "Lead agent",
+      "help": "The lead agent to use for coordinating work.",
+      "type": "string"
+    },
+    "agents.checker": {
+      "group": "Accounts & agents",
+      "label": "Checker agent",
+      "help": "The checker agent to use for reviewing outputs.",
+      "type": "string"
+    },
+    "server.exe": {
+      "group": "GPU & server",
+      "label": "Server executable",
+      "help": "Path to the llama-server executable.",
+      "type": "path"
+    },
+    "server.backend": {
+      "group": "GPU & server",
+      "label": "Backend",
+      "help": "The backend to use for serving the model.",
+      "type": "enum",
+      "options": ["auto", "cuda", "cpu"],
+      "advanced": true,
+      "autoFallback": "cuda on NVIDIA else cpu"
+    },
+    "server.model": {
+      "group": "GPU & server",
+      "label": "Model",
+      "help": "The model to load for inference.",
+      "type": "string"
+    },
+    "server.host": {
+      "group": "GPU & server",
+      "label": "Host",
+      "help": "The host address for the server.",
+      "type": "string"
+    },
+    "server.port": {
+      "group": "GPU & server",
+      "label": "Port",
+      "help": "The port number for the server.",
+      "type": "int"
+    },
+    "server.ctx": {
+      "group": "GPU & server",
+      "label": "Context length",
+      "help": "The maximum context length in tokens.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "16384 x parallel"
+    },
+    "server.parallel": {
+      "group": "GPU & server",
+      "label": "Parallel requests",
+      "help": "The maximum number of parallel requests.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "2 when never calibrated"
+    },
+    "server.threads": {
+      "group": "GPU & server",
+      "label": "Threads",
+      "help": "The number of CPU threads for inference.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "physical cores"
+    },
+    "server.ngl": {
+      "group": "GPU & server",
+      "label": "NGL",
+      "help": "The number of layers to offload to GPU.",
+      "type": "int"
+    },
+    "server.flashAttn": {
+      "group": "GPU & server",
+      "label": "Flash attention",
+      "help": "Whether to use flash attention for faster inference.",
+      "type": "enum",
+      "options": ["on", "off", "auto"],
+      "advanced": true
+    },
+    "server.batch": {
+      "group": "GPU & server",
+      "label": "Batch size",
+      "help": "The batch size for inference.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "2048"
+    },
+    "server.ubatch": {
+      "group": "GPU & server",
+      "label": "UBatch size",
+      "help": "The unbatch size for inference.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "512"
+    },
+    "server.kvUnified": {
+      "group": "GPU & server",
+      "label": "KV unified",
+      "help": "Whether to use unified KV cache.",
+      "type": "bool"
+    },
+    "server.cacheTypeK": {
+      "group": "GPU & server",
+      "label": "Cache type K",
+      "help": "The cache type for K keys.",
+      "type": "enum",
+      "options": ["f16", "q8_0", "q4_0"]
+    },
+    "server.cacheTypeV": {
+      "group": "GPU & server",
+      "label": "Cache type V",
+      "help": "The cache type for V values.",
+      "type": "enum",
+      "options": ["f16", "q8_0", "q4_0"]
+    },
+    "server.cacheRamMB": {
+      "group": "GPU & server",
+      "label": "Cache RAM MB",
+      "help": "The amount of RAM to use for KV cache in MB.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "25% of RAM up to 24 GB"
+    },
+    "server.reasoningBudget": {
+      "group": "GPU & server",
+      "label": "Reasoning budget",
+      "help": "The reasoning budget in tokens.",
+      "type": "int"
+    },
+    "server.prio": {
+      "group": "GPU & server",
+      "label": "Priority",
+      "help": "The priority level for the server.",
+      "type": "int"
+    },
+    "server.extraArgs": {
+      "group": "GPU & server",
+      "label": "Extra args",
+      "help": "Additional arguments passed to the server.",
+      "type": "list"
+    },
+    "server.startTimeoutSec": {
+      "group": "GPU & server",
+      "label": "Start timeout",
+      "help": "The timeout in seconds for starting the server.",
+      "type": "int",
+      "advanced": true
+    },
+    "server.env": {
+      "group": "GPU & server",
+      "label": "Environment variables",
+      "help": "Environment variables passed to the server.",
+      "type": "map"
+    },
+    "server.vision": {
+      "group": "GPU & server",
+      "label": "Vision",
+      "help": "Whether to enable vision processing.",
+      "type": "bool"
+    },
+    "limits.maxVramPct": {
+      "group": "Limits",
+      "label": "Max VRAM percent",
+      "help": "The maximum percentage of total GPU VRAM to use.",
+      "type": "int",
+      "unit": "%",
+      "min": 1,
+      "max": 100
+    },
+    "limits.maxVramMB": {
+      "group": "Limits",
+      "label": "Max VRAM MB",
+      "help": "The maximum amount of total GPU VRAM to use in MB.",
+      "type": "int",
+      "unit": "MB",
+      "min": 512
+    },
+    "limits.maxRamPct": {
+      "group": "Limits",
+      "label": "Max RAM percent",
+      "help": "The maximum percentage of total system RAM to use.",
+      "type": "int",
+      "unit": "%",
+      "min": 1,
+      "max": 100
+    },
+    "limits.reserveRamMB": {
+      "group": "Limits",
+      "label": "Reserve RAM MB",
+      "help": "The amount of total system RAM to reserve in MB for system stability.",
+      "type": "int",
+      "unit": "MB",
+      "min": 0,
+      "max": 262144
+    },
+    "limits.maxCpuPct": {
+      "group": "Limits",
+      "label": "Max CPU percent",
+      "help": "The maximum percentage of total CPU capacity to use.",
+      "type": "int",
+      "unit": "%",
+      "min": 1,
+      "max": 100
+    },
+    "limits.maxThreads": {
+      "group": "Limits",
+      "label": "Max threads",
+      "help": "The maximum number of CPU threads to use.",
+      "type": "int",
+      "min": 1,
+      "max": 256
+    },
+    "orchestration.leads": {
+      "group": "Workers & queue",
+      "label": "Leads",
+      "help": "The number of lead agents to use.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "from the GPU capacity formulas"
+    },
+    "orchestration.maxLeads": {
+      "group": "Workers & queue",
+      "label": "Max leads",
+      "help": "The maximum number of lead agents to use.",
+      "type": "int"
+    },
+    "orchestration.tasksPerWave": {
+      "group": "Workers & queue",
+      "label": "Tasks per wave",
+      "help": "The number of tasks per wave.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "from the GPU capacity formulas"
+    },
+    "orchestration.minTasksPerWave": {
+      "group": "Workers & queue",
+      "label": "Min tasks per wave",
+      "help": "The minimum number of tasks per wave.",
+      "type": "int"
+    },
+    "orchestration.maxTasksPerWave": {
+      "group": "Workers & queue",
+      "label": "Max tasks per wave",
+      "help": "The maximum number of tasks per wave.",
+      "type": "int"
+    },
+    "orchestration.parallelWaves": {
+      "group": "Workers & queue",
+      "label": "Parallel waves",
+      "help": "The number of parallel waves.",
+      "type": "int",
+      "tunable": true,
+      "autoFallback": "from the GPU capacity formulas"
+    },
+    "coordination.maxActiveTasks": {
+      "group": "Workers & queue",
+      "label": "Max active tasks",
+      "help": "The maximum number of active tasks.",
+      "type": "int",
+      "autoFallback": "2/3 of parallel"
+    },
+    "coordination.maxPerAgentWhenBusy": {
+      "group": "Workers & queue",
+      "label": "Max per agent when busy",
+      "help": "The maximum tasks per agent when busy.",
+      "type": "int"
+    },
+    "coordination.claimTtlMin": {
+      "group": "Workers & queue",
+      "label": "Claim TTL min",
+      "help": "The claim time-to-live in minutes.",
+      "type": "int",
+      "unit": "min"
+    },
+    "coordination.handShareWarn": {
+      "group": "Workers & queue",
+      "label": "Hand share warn",
+      "help": "The hand share fraction (0 to 1) above which a warning is shown.",
+      "type": "number"
+    },
+    "coordination.handLinesAllowance": {
+      "group": "Workers & queue",
+      "label": "Hand lines allowance",
+      "help": "The number of lines for hand allowance.",
+      "type": "int"
+    },
+    "coordination.noTaskWarnMin": {
+      "group": "Workers & queue",
+      "label": "No task warn min",
+      "help": "The minimum time to warn about no task.",
+      "type": "int",
+      "unit": "min"
+    },
+    "coordination.kvAdmission.enabled": {
+      "group": "Workers & queue",
+      "label": "KV admission enabled",
+      "help": "Whether KV admission control is enabled.",
+      "type": "bool"
+    },
+    "coordination.kvAdmission.poolPct": {
+      "group": "Workers & queue",
+      "label": "KV admission pool pct",
+      "help": "The KV pool fraction (0 to 1) at which admission starts to limit requests.",
+      "type": "number"
+    },
+    "coordination.kvAdmission.hardPct": {
+      "group": "Workers & queue",
+      "label": "KV admission hard pct",
+      "help": "The KV fraction (0 to 1) at which admission hard-rejects new requests.",
+      "type": "number"
+    },
+    "coordination.kvAdmission.reserveTokens": {
+      "group": "Workers & queue",
+      "label": "KV admission reserve tokens",
+      "help": "The number of tokens to reserve for KV admission.",
+      "type": "int"
+    },
+    "requestTimeoutSec": {
+      "group": "Workers & queue",
+      "label": "Request timeout",
+      "help": "The timeout in seconds for requests.",
+      "type": "int",
+      "unit": "sec"
+    },
+    "downloads.llamaCppRepo": {
+      "group": "Advanced",
+      "label": "Llama.cpp repo",
+      "help": "The GitHub repository for llama.cpp.",
+      "type": "path"
+    },
+    "downloads.llamaCppTag": {
+      "group": "Advanced",
+      "label": "Llama.cpp tag",
+      "help": "The tag to use for llama.cpp.",
+      "type": "string"
+    },
+    "apiKeyFile": {
+      "group": "Advanced",
+      "label": "API key file",
+      "help": "The file path for the API key.",
+      "type": "path",
+      "advanced": true
+    },
+    "autoRepair": {
+      "group": "Advanced",
+      "label": "Auto repair",
+      "help": "Whether to enable automatic repair.",
+      "type": "bool",
+      "advanced": true
+    },
+    "browser.maxToolCalls": {
+      "group": "Browser testing",
+      "label": "Max tool calls",
+      "help": "The maximum number of tool calls allowed in browser testing.",
+      "type": "int"
+    },
+    "browser.maxOutputChars": {
+      "group": "Browser testing",
+      "label": "Max output chars",
+      "help": "The maximum number of characters in browser testing output.",
+      "type": "int"
+    },
+    "browser.actionTimeoutMs": {
+      "group": "Browser testing",
+      "label": "Action timeout",
+      "help": "The timeout in milliseconds for browser actions.",
+      "type": "int",
+      "unit": "ms"
+    },
+    "browser.viewport": {
+      "group": "Browser testing",
+      "label": "Viewport",
+      "help": "The viewport size for browser testing.",
+      "type": "string"
+    },
+    "explore.defaultOn": {
+      "group": "Exploration",
+      "label": "Explore default on",
+      "help": "Whether exploration is enabled by default.",
+      "type": "bool"
+    },
+    "explore.maxCalls": {
+      "group": "Exploration",
+      "label": "Max explore calls",
+      "help": "The maximum number of exploration calls allowed.",
+      "type": "int"
+    },
+    "explore.maxReadLines": {
+      "group": "Exploration",
+      "label": "Max read lines",
+      "help": "The maximum number of lines to read during exploration.",
+      "type": "int"
+    },
+    "explore.maxChars": {
+      "group": "Exploration",
+      "label": "Max chars",
+      "help": "The maximum number of characters for exploration output.",
+      "type": "int"
+    },
+    "explore.maxGrepHits": {
+      "group": "Exploration",
+      "label": "Max grep hits",
+      "help": "The maximum number of grep hits allowed during exploration.",
+      "type": "int"
+    },
+    "explore.bigFileLines": {
+      "group": "Exploration",
+      "label": "Big file lines",
+      "help": "The number of lines to read from big files during exploration.",
+      "type": "int"
+    },
+    "explore.bigReadLines": {
+      "group": "Exploration",
+      "label": "Big read lines",
+      "help": "The number of lines to read from big files during exploration.",
+      "type": "int"
+    },
+    "explore.defaultReadLines": {
+      "group": "Exploration",
+      "label": "Default read lines",
+      "help": "The default number of lines to read during exploration.",
+      "type": "int"
+    },
+    "explore.maxSymbolLines": {
+      "group": "Exploration",
+      "label": "Max symbol lines",
+      "help": "The maximum number of lines for symbol definitions.",
+      "type": "int"
+    },
+    "roles": {
+      "group": "Local model",
+      "label": "Roles",
+      "help": "Per-role prompt file and sampling settings.",
+      "type": "map"
+    },
+    "loop": {
+      "group": "Loop",
+      "label": "Loop version",
+      "help": "The loop version to use (v4, v3, or v2).",
+      "type": "enum",
+      "options": ["v4", "v3", "v2"]
+    },
+    "loopV4.candidates": {
+      "group": "Loop",
+      "label": "Candidates",
+      "help": "The number of candidate responses to generate.",
+      "type": "int"
+    },
+    "loopV4.smallCandidates": {
+      "group": "Loop",
+      "label": "Small candidates",
+      "help": "The number of small candidate responses to generate.",
+      "type": "int"
+    },
+    "loopV4.retryCandidates": {
+      "group": "Loop",
+      "label": "Retry candidates",
+      "help": "The number of retry candidate responses to generate.",
+      "type": "int"
+    },
+    "loopV4.maxRounds": {
+      "group": "Loop",
+      "label": "Max rounds",
+      "help": "The maximum number of rounds in the loop.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV4.judgePatchMaxLines": {
+      "group": "Loop",
+      "label": "Judge patch max lines",
+      "help": "The maximum number of lines for the judge patch.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV4.maxChainTokens": {
+      "group": "Loop",
+      "label": "Max chain tokens",
+      "help": "The maximum number of tokens in the chain.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV4.temperatures": {
+      "group": "Loop",
+      "label": "Temperatures",
+      "help": "A list of temperature values for sampling.",
+      "type": "list"
+    },
+    "loopV4.writerMaxTokens": {
+      "group": "Loop",
+      "label": "Writer max tokens",
+      "help": "The maximum number of tokens for the writer.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV4.writerExploreCalls": {
+      "group": "Loop",
+      "label": "Writer explore calls",
+      "help": "The number of exploration calls the writer can make.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV4.topUpCalls": {
+      "group": "Loop",
+      "label": "Top-up calls",
+      "help": "The number of top-up calls allowed.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV4.sharedScout": {
+      "group": "Loop",
+      "label": "Shared scout",
+      "help": "Whether to share the scout role across candidates.",
+      "type": "bool",
+      "advanced": true
+    },
+    "loopV4.citer": {
+      "group": "Loop",
+      "label": "Citer",
+      "help": "Whether to use the citer role.",
+      "type": "bool",
+      "advanced": true
+    },
+    "loopV4.citerMaxTokens": {
+      "group": "Loop",
+      "label": "Citer max tokens",
+      "help": "The maximum number of tokens for the citer.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV4.maxAttempts": {
+      "group": "Loop",
+      "label": "Max attempts",
+      "help": "The maximum number of attempts before giving up.",
+      "type": "int",
+      "advanced": true
+    },
+    "reviewByDefault": {
+      "group": "Loop",
+      "label": "Review by default",
+      "help": "Whether to enable review by default.",
+      "type": "bool"
+    },
+    "memory.enabled": {
+      "group": "Memory & library",
+      "label": "Memory enabled",
+      "help": "Whether memory is enabled.",
+      "type": "bool"
+    },
+    "memory.autoLearn": {
+      "group": "Memory & library",
+      "label": "Auto learn",
+      "help": "Whether memory auto-learns from interactions.",
+      "type": "bool"
+    },
+    "memory.maxPromptChars": {
+      "group": "Memory & library",
+      "label": "Max prompt chars",
+      "help": "The maximum number of characters in memory prompts.",
+      "type": "int"
+    },
+    "memory.maxEntriesPerFile": {
+      "group": "Memory & library",
+      "label": "Max entries per file",
+      "help": "The maximum number of memory entries per file.",
+      "type": "int"
+    },
+    "memory.maxFiles": {
+      "group": "Memory & library",
+      "label": "Max files",
+      "help": "The maximum number of memory files to keep.",
+      "type": "int"
+    },
+    "memory.maxEntryChars": {
+      "group": "Memory & library",
+      "label": "Max entry chars",
+      "help": "The maximum number of characters per memory entry.",
+      "type": "int"
+    },
+    "memory.version": {
+      "group": "Memory & library",
+      "label": "Memory version",
+      "help": "The memory format version.",
+      "type": "int"
+    },
+    "vm.cpuShare": {
+      "group": "VMs",
+      "label": "CPU share",
+      "help": "The CPU share for each VM (0 to 1).",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "step": 0.05
+    },
+    "vm.memoryMB": {
+      "group": "VMs",
+      "label": "Memory MB",
+      "help": "The memory allocation for each VM in MB.",
+      "type": "int"
+    },
+    "vm.maxTotalShare": {
+      "group": "VMs",
+      "label": "Max total share",
+      "help": "The maximum total CPU share across all VMs (0 to 1).",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "step": 0.05
+    },
+    "vm.ramReserveMB": {
+      "group": "VMs",
+      "label": "RAM reserve MB",
+      "help": "The amount of RAM to reserve for VMs in MB.",
+      "type": "int"
+    },
+    "vm.maxHostCpuLoad": {
+      "group": "VMs",
+      "label": "Max host CPU load",
+      "help": "The maximum CPU load on the host before throttling.",
+      "type": "int",
+      "unit": "%",
+      "min": 0,
+      "max": 100
+    },
+    "vm.vmRoot": {
+      "group": "VMs",
+      "label": "VM root",
+      "help": "The root directory for VMs.",
+      "type": "path"
+    },
+    "vm.baseVhdx": {
+      "group": "VMs",
+      "label": "Base VHDX",
+      "help": "The base VHDX file for VMs.",
+      "type": "path"
+    },
+    "vm.checkpoint": {
+      "group": "VMs",
+      "label": "Checkpoint",
+      "help": "The checkpointing mode for VMs.",
+      "type": "string"
+    },
+    "vm.credFile": {
+      "group": "VMs",
+      "label": "Credential file",
+      "help": "The file containing VM credentials.",
+      "type": "path"
+    },
+    "vm.execTimeoutSec": {
+      "group": "VMs",
+      "label": "Exec timeout",
+      "help": "The timeout in seconds for VM execution.",
+      "type": "int",
+      "unit": "sec"
+    },
+    "vm.maxOutputChars": {
+      "group": "VMs",
+      "label": "Max output chars",
+      "help": "The maximum number of characters for VM output.",
+      "type": "int"
+    },
+    "vm.leaseTtlMin": {
+      "group": "VMs",
+      "label": "Lease TTL min",
+      "help": "The lease time-to-live in minutes.",
+      "type": "int",
+      "unit": "min"
+    },
+    "vm.guestDir": {
+      "group": "VMs",
+      "label": "Guest dir",
+      "help": "The guest directory path inside the VM.",
+      "type": "path"
+    },
+    "vm.maxToolCalls": {
+      "group": "VMs",
+      "label": "Max tool calls",
+      "help": "The maximum number of tool calls allowed in VMs.",
+      "type": "int"
+    },
+    "vm.secureBoot": {
+      "group": "VMs",
+      "label": "Secure boot",
+      "help": "Whether secure boot is enabled for VMs.",
+      "type": "bool"
+    },
+    "vm.count": {
+      "group": "VMs",
+      "label": "VM count",
+      "help": "The maximum number of VMs to create.",
+      "type": "int"
+    },
+    "redteam.redactForClaude": {
+      "group": "Red team",
+      "label": "Redact for Claude",
+      "help": "Whether to redact content for Claude.",
+      "type": "bool"
+    },
+    "redteam.maxLineChars": {
+      "group": "Red team",
+      "label": "Max line chars",
+      "help": "The maximum number of characters per line for redaction.",
+      "type": "int"
+    },
+    "lockdown.extraPrograms": {
+      "group": "Red team",
+      "label": "Extra programs",
+      "help": "Additional programs allowed in lockdown mode.",
+      "type": "list"
+    },
+    "power.enabled": {
+      "group": "Power & idle",
+      "label": "Power enabled",
+      "help": "Whether power management is enabled.",
+      "type": "bool"
+    },
+    "power.serverIdleMin": {
+      "group": "Power & idle",
+      "label": "Server idle min",
+      "help": "The minimum idle time in minutes before the server powers down.",
+      "type": "int",
+      "unit": "min"
+    },
+    "power.sleepWhenIdle": {
+      "group": "Power & idle",
+      "label": "Sleep when idle",
+      "help": "Whether to put the system to sleep when idle.",
+      "type": "bool"
+    },
+    "power.sleepIdleMin": {
+      "group": "Power & idle",
+      "label": "Sleep idle min",
+      "help": "The minimum idle time in minutes before the system sleeps.",
+      "type": "int",
+      "unit": "min"
+    },
+    "power.keepAwakeWhileWorking": {
+      "group": "Power & idle",
+      "label": "Keep awake while working",
+      "help": "Whether to keep the system awake while work is in progress.",
+      "type": "bool"
+    },
+    "power.cpuBusyPct": {
+      "group": "Power & idle",
+      "label": "CPU busy pct",
+      "help": "The CPU busy percentage threshold for power management.",
+      "type": "int",
+      "unit": "%",
+      "min": 0,
+      "max": 100
+    },
+    "power.gpuBusyPct": {
+      "group": "Power & idle",
+      "label": "GPU busy pct",
+      "help": "The GPU busy percentage threshold for power management.",
+      "type": "int",
+      "unit": "%",
+      "min": 0,
+      "max": 100
+    },
+    "power.tickSec": {
+      "group": "Power & idle",
+      "label": "Tick sec",
+      "help": "The tick interval in seconds for power management.",
+      "type": "int",
+      "unit": "sec"
+    },
+    "power.ignoreShellPattern": {
+      "group": "Power & idle",
+      "label": "Ignore shell pattern",
+      "help": "The shell pattern to ignore for power management.",
+      "type": "string"
+    },
+    "power.recycleAboveGB": {
+      "group": "Power & idle",
+      "label": "Recycle above GB",
+      "help": "The amount of VRAM above which to recycle (auto or value in GB).",
+      "type": "int",
+      "unit": "GB",
+      "tunable": true,
+      "autoFallback": "58% of RAM (min 4 GB)",
+      "options": ["auto"]
+    },
+    "power.recycleIdleMin": {
+      "group": "Power & idle",
+      "label": "Recycle idle min",
+      "help": "The minimum idle time in minutes before recycling VRAM.",
+      "type": "int",
+      "unit": "min"
+    },
+    "power.recycleGrowthGB": {
+      "group": "Power & idle",
+      "label": "Recycle growth GB",
+      "help": "The growth threshold in GB before recycling VRAM.",
+      "type": "int",
+      "unit": "GB",
+      "tunable": true,
+      "autoFallback": "10% of RAM (min 2 GB)",
+      "options": ["auto"]
+    },
+    "power.recycleAtWaveEnd": {
+      "group": "Power & idle",
+      "label": "Recycle at wave end",
+      "help": "Whether to recycle VRAM at the end of each wave.",
+      "type": "bool"
+    },
+    "autofix": {
+      "group": "Loop",
+      "label": "Autofix",
+      "help": "Whether to enable automatic fixes.",
+      "type": "bool"
+    },
+    "check.slotsPerVm": {
+      "group": "Loop",
+      "label": "Slots per VM",
+      "help": "The number of parallel check slots per VM.",
+      "type": "int",
+      "default": 8,
+      "min": 1,
+      "max": 16,
+      "advanced": true
+    },
+    "check.timeoutSec": {
+      "group": "Loop",
+      "label": "Check timeout",
+      "help": "The timeout in seconds for checks.",
+      "type": "int",
+      "unit": "sec"
+    },
+    "check.maxRounds": {
+      "group": "Loop",
+      "label": "Max rounds",
+      "help": "The maximum number of check rounds.",
+      "type": "int"
+    },
+    "check.maxRuns": {
+      "group": "Loop",
+      "label": "Max runs",
+      "help": "The maximum number of check runs.",
+      "type": "int"
+    },
+    "check.maxOutputChars": {
+      "group": "Loop",
+      "label": "Max output chars",
+      "help": "The maximum number of characters for check output.",
+      "type": "int"
+    },
+    "check.maxFileMB": {
+      "group": "Loop",
+      "label": "Max file MB",
+      "help": "The maximum file size in MB for checks.",
+      "type": "int",
+      "unit": "MB"
+    },
+    "check.selfTest": {
+      "group": "Loop",
+      "label": "Self test",
+      "help": "Whether to enable self-tests for checks.",
+      "type": "bool"
+    },
+    "check.selfTestRuns": {
+      "group": "Loop",
+      "label": "Self test runs",
+      "help": "The number of self-test runs to perform.",
+      "type": "int"
+    },
+    "check.maxRunsPerVm": {
+      "group": "Loop",
+      "label": "Max runs per VM",
+      "help": "The maximum number of runs per VM.",
+      "type": "int"
+    },
+    "check.idleStopMin": {
+      "group": "Loop",
+      "label": "Idle stop min",
+      "help": "The minimum idle time in minutes before stopping checks.",
+      "type": "int",
+      "unit": "min"
+    },
+    "improve.enabled": {
+      "group": "Advanced",
+      "label": "Improve enabled",
+      "help": "Whether to enable AI-powered improvements.",
+      "type": "bool"
+    },
+    "improve.autoApply": {
+      "group": "Advanced",
+      "label": "Auto apply",
+      "help": "Whether improvements are auto-applied.",
+      "type": "bool"
+    },
+    "improve.minNewChats": {
+      "group": "Advanced",
+      "label": "Min new chats",
+      "help": "Minimum new chats before improvement.",
+      "type": "int"
+    },
+    "improve.minIntervalHours": {
+      "group": "Advanced",
+      "label": "Min interval hours",
+      "help": "Minimum hours between improvements.",
+      "type": "int"
+    },
+    "improve.maxCheckerCallsPerRun": {
+      "group": "Advanced",
+      "label": "Max checker calls per run",
+      "help": "Maximum checker calls per improvement run.",
+      "type": "int"
+    },
+    "improve.maxRefinerCalls": {
+      "group": "Advanced",
+      "label": "Max refiner calls",
+      "help": "Maximum refiner calls per improvement.",
+      "type": "int"
+    },
+    "improve.maxJudgeProposals": {
+      "group": "Advanced",
+      "label": "Max judge proposals",
+      "help": "Maximum judge proposals per improvement.",
+      "type": "int"
+    },
+    "improve.maxDiffLines": {
+      "group": "Advanced",
+      "label": "Max diff lines",
+      "help": "Maximum diff lines to process.",
+      "type": "int"
+    },
+    "improve.coreMaxBytes": {
+      "group": "Advanced",
+      "label": "Core max bytes",
+      "help": "Maximum bytes for core operations.",
+      "type": "int"
+    },
+    "improve.analystModel": {
+      "group": "Advanced",
+      "label": "Analyst model",
+      "help": "The model used for analysis.",
+      "type": "string"
+    },
+    "improve.timeoutSec": {
+      "group": "Advanced",
+      "label": "Timeout seconds",
+      "help": "Timeout for improvement operations.",
+      "type": "int"
+    },
+    "improve.measureMinChats": {
+      "group": "Advanced",
+      "label": "Measure min chats",
+      "help": "Minimum chats to measure improvement.",
+      "type": "int"
+    },
+    "improve.humanOnly": {
+      "group": "Advanced",
+      "label": "Human-only globs",
+      "help": "File globs that require human approval; the self-improver may never change these.",
+      "type": "list",
+      "advanced": true
+    },
+    "improve.distill.enabled": {
+      "group": "Advanced",
+      "label": "Distill enabled",
+      "help": "Allow skill distillation / new-skill runs.",
+      "type": "bool",
+      "advanced": true
+    },
+    "improve.distill.minFailRate": {
+      "group": "Advanced",
+      "label": "Min fail rate",
+      "help": "Category first-pass failure rate that triggers distillation.",
+      "type": "number",
+      "advanced": true
+    },
+    "improve.distill.minLessons": {
+      "group": "Advanced",
+      "label": "Min lessons",
+      "help": "Lessons+suggestions per category within the window that trigger distillation.",
+      "type": "int",
+      "advanced": true
+    },
+    "improve.distill.minTasks": {
+      "group": "Advanced",
+      "label": "Min tasks",
+      "help": "Minimum tasks in a category before its failure rate counts.",
+      "type": "int",
+      "advanced": true
+    },
+    "improve.distill.windowDays": {
+      "group": "Advanced",
+      "label": "Window days",
+      "help": "Days to look back for distillation analysis.",
+      "type": "int",
+      "advanced": true
+    },
+    "improve.distill.maxRunsPerDay": {
+      "group": "Advanced",
+      "label": "Max runs per day",
+      "help": "Maximum distillation runs per day.",
+      "type": "int",
+      "advanced": true
+    },
+    "improve.distill.tokenBudget": {
+      "group": "Advanced",
+      "label": "Token budget",
+      "help": "Estimated cloud tokens per distill run.",
+      "type": "int",
+      "advanced": true
+    },
+    "improve.distill.maxIterations": {
+      "group": "Advanced",
+      "label": "Max iterations",
+      "help": "Maximum iterations for distillation.",
+      "type": "int",
+      "advanced": true
+    },
+    "improve.distill.notLocalBelow": {
+      "group": "Advanced",
+      "label": "Not local below",
+      "help": "Held-out pass rate below which a category is marked notLocal.",
+      "type": "number",
+      "advanced": true
+    },
+    "improve.distill.noopAbove": {
+      "group": "Advanced",
+      "label": "Noop above",
+      "help": "Baseline held-out pass rate above which nothing is done.",
+      "type": "number",
+      "advanced": true
+    },
+    "improve.distill.maxDiffLines": {
+      "group": "Advanced",
+      "label": "Max diff lines",
+      "help": "Changed-line cap for a distilled skill rewrite (replaces maxDiffLines for distill only).",
+      "type": "int",
+      "advanced": true
+    },
+    "improve.distill.benchDir": {
+      "group": "Advanced",
+      "label": "Bench dir",
+      "help": "Benchmark directory for distillation.",
+      "type": "string",
+      "advanced": true
+    },
+    "improve.distill.skills": {
+      "group": "Advanced",
+      "label": "Skills",
+      "help": "Map of category to skill file relative to repo (e.g. {\"testing\":\"skill/local-coder/ref/TESTING.md\"}).",
+      "type": "list",
+      "advanced": true
+    },
+    "sections.auto": {
+      "group": "Advanced",
+      "label": "Sections auto",
+      "help": "Whether sections are created automatically.",
+      "type": "bool"
+    },
+    "sections.maxFileLines": {
+      "group": "Advanced",
+      "label": "Max file lines",
+      "help": "The maximum number of lines in a file before it's split.",
+      "type": "int"
+    },
+    "sections.minOversized": {
+      "group": "Advanced",
+      "label": "Min oversized",
+      "help": "The minimum number of oversized sections before splitting.",
+      "type": "int"
+    },
+    "sections.maxSectionLines": {
+      "group": "Advanced",
+      "label": "Max section lines",
+      "help": "The maximum number of lines in a section.",
+      "type": "int"
+    },
+    "sections.hugeSectionLines": {
+      "group": "Advanced",
+      "label": "Huge section lines",
+      "help": "The number of lines at which a section is considered huge.",
+      "type": "int"
+    },
+    "sections.chunkLines": {
+      "group": "Advanced",
+      "label": "Chunk lines",
+      "help": "The number of lines in each chunk.",
+      "type": "int"
+    },
+    "sections.targetMin": {
+      "group": "Advanced",
+      "label": "Target min",
+      "help": "The minimum target number of lines per section.",
+      "type": "int"
+    },
+    "sections.targetMax": {
+      "group": "Advanced",
+      "label": "Target max",
+      "help": "The maximum target number of lines per section.",
+      "type": "int"
+    },
+    "report": {
+      "group": "Loop",
+      "label": "Report",
+      "help": "Whether to enable report generation.",
+      "type": "bool"
+    },
+    "compact.enabled": {
+      "group": "Advanced",
+      "label": "Compact enabled",
+      "help": "Whether compact mode is enabled.",
+      "type": "bool"
+    },
+    "compact.thresholdTokens": {
+      "group": "Advanced",
+      "label": "Threshold tokens",
+      "help": "The token threshold for triggering compaction.",
+      "type": "int"
+    },
+    "compact.keepTurns": {
+      "group": "Advanced",
+      "label": "Keep turns",
+      "help": "The number of turns to keep during compaction.",
+      "type": "int"
+    },
+    "compact.minToolChars": {
+      "group": "Advanced",
+      "label": "Min tool chars",
+      "help": "The minimum number of characters in a tool call to keep.",
+      "type": "int"
+    },
+    "compact.minReasoningChars": {
+      "group": "Advanced",
+      "label": "Min reasoning chars",
+      "help": "The minimum number of characters in reasoning to keep.",
+      "type": "int"
+    },
+    "compact.maxSections": {
+      "group": "Advanced",
+      "label": "Max sections",
+      "help": "The maximum number of sections to keep.",
+      "type": "int"
+    },
+    "compact.concurrency": {
+      "group": "Advanced",
+      "label": "Concurrency",
+      "help": "The concurrency level for compaction.",
+      "type": "int"
+    },
+    "compact.maxCompactions": {
+      "group": "Advanced",
+      "label": "Max compactions",
+      "help": "The maximum number of compaction operations.",
+      "type": "int"
+    },
+    "library.autoLibrarian": {
+      "group": "Memory & library",
+      "label": "Auto librarian",
+      "help": "Whether the librarian runs automatically.",
+      "type": "bool"
+    },
+    "library.librarianMinPending": {
+      "group": "Memory & library",
+      "label": "Librarian min pending",
+      "help": "The minimum number of pending items before the librarian runs.",
+      "type": "int"
+    },
+    "library.librarianMinGapMin": {
+      "group": "Memory & library",
+      "label": "Librarian min gap min",
+      "help": "The minimum gap in minutes before the librarian runs.",
+      "type": "int",
+      "unit": "min"
+    }
+  },
+  "improve.enabled": {
+    "group": "Advanced",
+    "label": "Improve enabled",
+    "help": "Whether the self-improver is enabled.",
+    "type": "bool"
+  },
+  "improve.autoApply": {
+    "group": "Advanced",
+    "label": "Auto apply",
+    "help": "Whether to auto-apply approved improvements.",
+    "type": "bool"
+  },
+  "improve.minNewChats": {
+    "group": "Advanced",
+    "label": "Min new chats",
+    "help": "The minimum number of new chats before considering an improvement.",
+    "type": "int"
+  },
+  "improve.minIntervalHours": {
+    "group": "Advanced",
+    "label": "Min interval hours",
+    "help": "The minimum interval in hours before considering an improvement.",
+    "type": "int",
+    "unit": "hour"
+  },
+  "improve.maxCheckerCallsPerRun": {
+    "group": "Advanced",
+    "label": "Max checker calls per run",
+    "help": "The maximum number of checker calls per run.",
+    "type": "int"
+  },
+  "improve.maxRefinerCalls": {
+    "group": "Advanced",
+    "label": "Max refiner calls",
+    "help": "The maximum number of refiner calls.",
+    "type": "int"
+  },
+  "improve.maxJudgeProposals": {
+    "group": "Advanced",
+    "label": "Max judge proposals",
+    "help": "The maximum number of judge proposals.",
+    "type": "int"
+  },
+  "improve.maxDiffLines": {
+    "group": "Advanced",
+    "label": "Max diff lines",
+    "help": "The maximum number of diff lines.",
+    "type": "int"
+  },
+  "improve.coreMaxBytes": {
+    "group": "Advanced",
+    "label": "Core max bytes",
+    "help": "The maximum number of bytes for core operations.",
+    "type": "int"
+  },
+  "improve.analystModel": {
+    "group": "Advanced",
+    "label": "Analyst model",
+    "help": "The model to use for analysis (null for default).",
+    "type": "string"
+  },
+  "improve.timeoutSec": {
+    "group": "Advanced",
+    "label": "Timeout seconds",
+    "help": "The timeout in seconds for operations.",
+    "type": "int",
+    "unit": "sec"
+  },
+  "improve.measureMinChats": {
+    "group": "Advanced",
+    "label": "Measure min chats",
+    "help": "The minimum number of chats required before measuring.",
+    "type": "int"
+  },
+  "improve.humanOnly": {
+    "group": "Advanced",
+    "label": "Human-only globs",
+    "help": "File globs that require human approval; the self-improver may never change these.",
+    "type": "array",
+    "advanced": true
+  }
+}

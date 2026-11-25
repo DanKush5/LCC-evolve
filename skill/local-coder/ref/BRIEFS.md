@@ -1,0 +1,36 @@
+# Slicing and task briefs (shared by orchestrator and leads)
+
+Read this when you slice work into local tasks or write/lint a task brief. The worker (~35B MoE, 3B active) writes solid code from a precise spec and gets confused by vague, sprawling or multi-concern tasks. It cannot run commands or ask questions; it answers with SEARCH/REPLACE blocks that `lc` stages as diffs. Ambiguity becomes confident wrong code, so the brief carries every decision.
+
+## Sizing
+- One task = one deliverable, ~200-500 changed lines including tests (one module, one feature slice across 2-4 files, the tests of one module, one refactor step). TOO BIG: 600+ lines, > ~5 files, two goals, or on TRUNCATED/anchor failure: split along seams (types/data, core logic, wiring/UI, tests). TOO SMALL: under ~100 lines: fold into a neighbour. A list of findings = ONE wave, one task per file group. Inside one huge file split by region (REGIONS.md).
+- Single orchestrator: use the local model when the work splits into 3+ tasks or code is expected >= ~2x the brief; always delegate unit tests, new modules, boilerplate, tables, repetitive edits, hard fixes (fixer, think on); do 1-5 line fixes yourself. Leads delegate everything but glue.
+- Bad: redesign goals; workers reading huge legacy files (put the contract in "Fixed", say "do NOT read <old file>", `@include` the region); 300+ new lines in one file; dependent tasks in one wave; tasks that touch the same lines.
+- Roles: tester tasks are separate (`allow:` only test files).
+
+## Task file
+`.lc/<section>-<date>/w1/01-name.md`, written with Write/Edit. Front matter:
+- `role: coder | fixer | tester | reviewer | browsertest | vmtest`; `allow:` exactly the files/regions (never another agent's; shared big files `BigFile.ts#<label>` from `lc sections show`); `agent:` instead of `--agent`.
+- `check: +<cmd>` adds a focused check, `check: <cmd>; <cmd>` replaces, `check: off` skips. `think: on|off|auto`: on for edge-case logic, algorithms, balance math, async/state, bug fixes, refactors, reviews; off for mechanical edits, boilerplate, tables, renames, tests with literal values.
+- `explore: on|off` (default on): read-only list_dir/read_file/grep over this repo (never secrets, `.git`, `.lc`, node_modules); off only when the brief holds the whole context. Files over ~600 lines cannot be read from the top: name the function/section.
+
+Body = 20-50 line PLAN: goal, build order, APIs to reuse, data flow, "Fixed" interfaces (names, signatures, shapes other code depends on), "Use / look at", "Done when" with a runnable `npm run ...` line. Plan level: pieces and responsibilities, edge cases that matter; helper names and style are the worker's. Point, do not paste: name files AND functions (`@include BigFile.ts#<label>` or `@include path:a-b` only for one exact region); never pasted code, never "see previous task" (each task stands alone).
+```
+---
+role: coder
+allow: src/net/retry.ts, src/net/client.ts
+check: +npm run sim retry
+---
+# Retry with backoff
+## Goal / ## Plan (numbered, files and functions) / ## Fixed / ## Use / look at / ## Review (2-3 sentence pass criteria for the local reviewer and judge, ref/LOOP.md) / ## Done when
+```
+
+## Rules that matter
+- ACCEPTANCE FIRST: the brief's acceptance cases (inputs -> expected outputs, edge cases) become a tester task BEFORE logic; red against stubs, then the `check:` of every logic task. Never edit these tests to pass (a sim-vs-code conflict is decided by the brief; a wrong test goes to the architect).
+- BRIEF LINT: before a NEW subsystem, a replace-task or after one failure, run ONE background `lc ask "<task path>: list every name, path, signature or behaviour you would have to invent or guess"`; add each answer to "Fixed"/"Use". Never ask what HANDOFF already says.
+- A task that REPLACES code says "replace X; delete the old one in this task". Removal/rename: `lc where '<old literal>'` first, every referencing file in `allow:`.
+- A task that READS a data file (logs, JSON, saves) includes a ~10-line schema excerpt from a real sample (top-level keys and types, indentation, where the data block starts and ends); a trace tool took 5 rounds without one.
+- Numeric targets: say why the approach must move the number; give the measured value when sending it back.
+- Project-wide rules go once into `lc know add`, a MUST also into "Fixed".
+- Read `.lc/<job>/STEERING.md` before every wave.
+- A task on a huge file (BigFile.ts) always has `allow: File#region` AND `@include File#region` of the same region; without the include the worker burns 19-29 explore calls and often ends NO_EDITS. One task = one change set small enough to answer in well under 20k tokens (whole-file rewrites and 100-block modules get TRUNCATED; split them).

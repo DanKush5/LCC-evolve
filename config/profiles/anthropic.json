@@ -1,0 +1,10 @@
+{
+  "name": "anthropic",
+  "label": "Anthropic account (Claude Code)",
+  "harness": "claude-code",
+  "agents": {
+    "architect": "opus",
+    "lead": "sonnet",
+    "checker": "haiku"
+  }
+}

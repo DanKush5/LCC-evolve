@@ -1,0 +1,20 @@
+{
+    "cpuShare":  0.2,
+    "memoryMB":  6144,
+    "maxTotalShare":  0.6,
+    "maxVms":  6,
+    "ramReserveMB":  6144,
+    "maxHostCpuLoad":  85,
+    "vmRoot":  "C:/lc-vms",
+    "checkpoint":  "clean",
+    "guestDir":  "C:/lc",
+    "secureBoot":  false,
+    "execTimeoutSec":  600,
+    "maxUploadMB":  8192,
+    "maxConcurrent":  12,
+    "watchdogMin":  10,
+    "watchSec":  5,
+    "memoryDynamic":  true,
+    "memoryMinMB":  1024,
+    "memoryStartupMB":  2048
+}
