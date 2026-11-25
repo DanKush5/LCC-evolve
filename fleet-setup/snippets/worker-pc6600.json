@@ -1,8 +1,8 @@
 {
-    "$comment": "RX 6600 PC as a WORKER. Replace <PC6600-IP> (e.g. 192.168.1.21) and <PHYSICAL-CORES> (a number, no quotes: see 02-pc6600-worker.md step 6.2).",
+    "$comment": "RX 6600 PC as a WORKER. Replace <PC6600-IP> (e.g. 192.168.1.21) and <PHYSICAL-CORES> (a number, no quotes: see 02-pc6600-worker.md Part 4 step 2).",
     "server": {
         "exe": "runtime/llama.cpp/llama-server.exe",
-        "model": "models/Qwen3.5-9B-Q4_K_M.gguf",
+        "model": "models/Ornith-1.5-9B-Q4_K_S.gguf",
         "host": "127.0.0.1",
         "port": 8088,
         "ctx": 65536,

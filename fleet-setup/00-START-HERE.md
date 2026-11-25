@@ -39,12 +39,12 @@ you move anything.
 | RX 6600 PC IP | `192.168.___.___` | 01-network.md step 3 |
 | RTX 5070 PC Ethernet MAC | `__-__-__-__-__-__` | 01-network.md step 2 |
 | RX 6600 PC Ethernet MAC | `__-__-__-__-__-__` | 01-network.md step 2 |
-| RX 6600 PC physical CPU cores | `__` | 02-pc6600-worker.md step 6.2 |
+| RX 6600 PC physical CPU cores | `__` | 02-pc6600-worker.md Part 4 step 2 |
 
 ## Things you need
 
-- A **USB stick of at least 16 GB**, formatted **exFAT or NTFS**. FAT32 cannot hold the 5.7 GB model file. To check:
-  right-click the stick in Explorer -> Properties -> "File system".
+- A **USB stick** (any size over 1 GB) for moving the lc folder and settings. The model files are downloaded on
+  each PC.
 - An **Ethernet cable** for each desktop (the laptop may stay on Wi-Fi).
 - Admin rights on each PC (for the firewall and network-adapter steps).
 
