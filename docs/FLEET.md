@@ -3,7 +3,7 @@
 One machine, the **orchestrator**, runs Claude Code and holds the repo, `.lc/`, `.lcmem/` and the workboard. The other
 PCs run **`lc worker`**: a small daemon that serves that PC's model and runs CPU jobs (tests, builds, sims) in a synced
 copy of the repo. Code: `bin/fleet.mjs` (orchestrator side), `bin/worker.mjs` (daemon), `bin/fleetcli.mjs`
-(commands), tests in `test/fleet.test.mjs`. With `fleet.enabled` off (the default), `lc` behaves exactly as before.
+(commands), tests in `test/fleet.test.mjs`. With `fleet.enabled` off (the default), the host handles its own work and enforces its local service policy.
 
 ```
  laptop (orchestrator, always on)                 GPU PC 1 (worker)             GPU PC 2 (worker)
@@ -12,6 +12,25 @@ copy of the repo. Code: `bin/fleet.mjs` (orchestrator side), `bin/worker.mjs` (d
    lc sh "npm run ..." -> best awake CPU          -> jobs in fleet-ws/<repo>     -> jobs in fleet-ws/<repo>
    Wake-on-LAN when work waits                    "AI worker - STOP now" icon    "AI worker - STOP now" icon
 ```
+
+## Availability and power
+
+| Setting | Default | Where to edit |
+|---|---|---|
+| Daily LC service window | 08:00–23:00 every day | Power & idle on each PC. The Fleet editor also has a routing window per machine. |
+| Drain before cutoff | 10 minutes (22:50 by default) | Power & idle or Fleet machine settings |
+| Daily minutes of active LC work | 0 (unlimited) | Power & idle or Fleet machine settings |
+| Windows sleep after inactivity | Enabled, 30 minutes minimum | Power & idle |
+
+The local window uses that PC's civil time. The routing window uses the orchestrator's civil time. Both must permit dispatch. To change when the worker physically unloads its model, save the worker's own Power & idle settings. Blank hours permit all day. An overnight range such as `22:00-06:00` spans midnight. Reopening makes the machine eligible for on-demand work or wake.
+
+Drain closes admission. An accepted unit can finish beyond the cutoff or the daily limit. The watcher unloads the idle LC model after cutoff. Only the ordinary Windows idle watcher can request host sleep, after its other activity checks. Scheduled cutoff never powers off the PC. A coordinator with queued LC processes stays awake to resume them when capacity returns. An idle worker with no pending work can sleep normally.
+
+Active minutes measure wall time while any metered LC work is in progress on the executing host. Overlapping tasks count once. Queue time and dashboard sampling are free. Usage persists across CLI processes and resets at local midnight. A worker enforces the tighter applicable cap. A local model task can hold admission across its steps. The fleet admits individual requests and CPU jobs, so a later request in a longer task may have to wait or use another PC. These controls cover work admitted through LC. Configure direct clients of an independently started model server separately.
+
+## Monitoring the fleet
+
+The orchestrator’s Activity panel requests one small authenticated `GET /telemetry` summary per enabled worker each minute. Every observed PC samples at five-second intervals. Local timestamps and sample counts show how much of the last five minutes each number covers. The dashboard sends no Wake-on-LAN packets and needs no model. The telemetry endpoint does not update the worker’s last-work timer. After 90 seconds without a viewer request its sampler releases the GPU counter process and timer. A visible dashboard permits the normal 30-minute idle sleep.
 
 ## What it does
 
@@ -29,7 +48,7 @@ copy of the repo. Code: `bin/fleet.mjs` (orchestrator side), `bin/worker.mjs` (d
   `npx`, `node`, `pnpm` or `yarn` are sent to a worker (`jobs.remoteMatch`); everything else runs where you are.
 - **Wake-on-LAN.** When tasks or a job wait and a PC with a `mac` is asleep, the orchestrator wakes it. It wakes
   each PC at most once per 5 min and never during `wake.quietHours` (e.g. `"23:30-07:30"`). `lc fleet wake <pc>`
-  always works. A woken worker loads its model on the first request (~10-30 s).
+  bypasses the global quiet period but still respects the machine’s service window and known exhausted budget. A woken worker loads its model on the first request (~10-30 s).
 - **Kill switch.** On each worker PC, `lc worker install` puts four icons on the desktop:
   - **STOP now:** unloads the model at once (frees the GPU) and kills running jobs.
   - **pause after current work:** lets running work finish and accepts nothing new.
@@ -42,6 +61,10 @@ copy of the repo. Code: `bin/fleet.mjs` (orchestrator side), `bin/worker.mjs` (d
 - **Sleep.** Each worker keeps its normal idle watcher. Remote requests and jobs count as work, so the PC stays
   awake while it is used and sleeps 30 min after the last use. The worker daemon survives S3 sleep; after a wake it
   restarts the model and the watcher by itself.
+
+## Monitoring the fleet
+
+The orchestrator’s Activity panel requests one small authenticated `GET /telemetry` summary per enabled worker each minute. Every observed PC samples at five-second intervals. Local timestamps and sample counts show how much of the last five minutes each number covers. The dashboard sends no Wake-on-LAN packets and needs no model. The telemetry endpoint does not update the worker’s last-work timer. After 90 seconds without a viewer request its sampler releases the GPU counter process and timer. A visible dashboard permits the normal 30-minute idle sleep.
 
 ## What it does not do (and why)
 

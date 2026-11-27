@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Large jobs now start with a Sonnet main-session manager, fresh bounded architect calls, and section-completion hand-backs. Added scope intake, decision rationale and context handoff rules to both harnesses.
+- Added a persistent Activity dashboard with live slots, five-minute resource averages, decode speed, recorded edit outcomes, library changes and existing review notes.
+- Added GUI-editable daily availability, a pre-cutoff drain and shared daily active-minute budgets for standalone and fleet work. Corrected first-pass accuracy for judge-repaired drafts and decoding-rate parsing for prefixed server logs. [Transfer and validation handoff](docs/manager-tier-handoff.md)
+
 - node on PATH (2026-11-27): `bin/nowindow.mjs` (imported first by lc and now also by the fleet worker) puts the running node's folder at the front of PATH, so checks, lead commands and fleet jobs that call `node`/`npm` by name work when node is not on the user PATH (it was the cause of the e2e and remote-job test failures). Test in `test/nowindow.test.mjs`.
 
 - VM lease fixes (2026-11-26): start / stop / reset / browser-prep / exec and the auto-start path keep an existing lease (`vmm.keepLease`); the not-leased ERROR names the exact `lc vm open <vm> --agent <name>`; plain-run catch paths save an ERROR result.json and `lc wait` counts tasks that died without a result as done after 5 min of quiet (MISSING); `lc vm release` is an alias of `lc vm close`. Tests in `test/vmlease210.test.mjs`.

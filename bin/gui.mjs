@@ -7,13 +7,13 @@ import { HOME, writeUser, resolveConfig } from './config.mjs';
 import { sendJson, hostOk, tokenOk, readBody, serveStatic, probeUp, runLc, openBrowser } from './gui-http.mjs';
 import { buildPayload, applyUserChanges, lockChange, modelsInfo, readHw } from './gui-lib.mjs';
 import { fleetInfo, wakeMachines, makeKey, workerAction } from './gui-fleet.mjs';
+import { createActivity } from './gui-activity.mjs';
 import { createCalibrator } from './gui-calib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const guiDir = join(__dirname, '..', 'gui');
-const IDLE_MS = 30 * 60 * 1000;
 
-export function createGuiServer({ home = HOME, token, onActivity = () => {} } = {}) {
+export function createGuiServer({ home = HOME, root, token, onActivity = () => {}, activity = createActivity({ home, root }) } = {}) {
   const calib = createCalibrator(home);
   const server = http.createServer(async (req, res) => {
     onActivity();
@@ -29,18 +29,20 @@ export function createGuiServer({ home = HOME, token, onActivity = () => {} } = 
     if (u.pathname === '/') return serveStatic(guiDir, '/', res);
     if (u.pathname.startsWith('/api/')) {
       if (!tokenOk(req, token)) return sendJson(res, 401, { error: 'token required' });
-      return handleApi(req, res, u, calib, home);
+      return handleApi(req, res, u, calib, home, activity);
     }
     return sendJson(res, 404, { error: 'not found' });
   });
+  server.once('close', () => activity.close?.());
   return server;
 }
 
-async function handleApi(req, res, u, calib, home) {
+async function handleApi(req, res, u, calib, home, activity) {
   try {
     const method = req.method;
     switch (method) {
       case 'GET':
+        if (u.pathname === '/api/activity') return sendJson(res, 200, await activity());
         if (u.pathname === '/api/config') {
           const cfg = resolveConfig({ home });
           const serverUp = await probeUp(cfg.server.host, cfg.server.port);
@@ -131,21 +133,25 @@ async function handleApi(req, res, u, calib, home) {
 
 export async function main(argv = []) {
   const noOpen = argv.includes('--no-open');
-  const portStr = argv.find(a => a.startsWith('--port='))?.split('=')[1];
+  const portIndex = argv.indexOf('--port');
+  const portStr = argv.find(a => a.startsWith('--port='))?.slice(7) ?? (portIndex >= 0 ? argv[portIndex + 1] : undefined);
   const port = portStr ? parseInt(portStr, 10) : 0;
   const token = crypto.randomBytes(16).toString('hex');
-  let idleTimer;
-  const stop = () => { clearTimeout(idleTimer); process.exit(0); };
-  const onActivity = () => { clearTimeout(idleTimer); idleTimer = setTimeout(stop, IDLE_MS); };
-  onActivity();
-  const server = createGuiServer({ home: HOME, token, onActivity });
+  const server = createGuiServer({ home: HOME, token });
   server.listen(port, '127.0.0.1');
   await new Promise(r => server.once('listening', r));
   const url = `http://127.0.0.1:${server.address().port}/?t=${token}`;
   console.log(`lc gui: ${url}`);
   if (!noOpen) await openBrowser(url);
-  const sig = (s) => new Promise(r => process.on(s, () => r()));
-  await Promise.all([sig('SIGINT'), sig('SIGTERM')]);
+  await new Promise(resolve => {
+    const done = () => {
+      process.off('SIGINT', done);
+      process.off('SIGTERM', done);
+      resolve();
+    };
+    process.once('SIGINT', done);
+    process.once('SIGTERM', done);
+  });
   await new Promise(r => server.close(r));
   return 0;
 }

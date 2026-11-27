@@ -339,9 +339,12 @@
     }
   },
   "power": {
+    "serviceHours": "08:00-23:00",
+    "drainMinutes": 10,
+    "dailyActiveMinutes": 0,
     "enabled": true,
     "serverIdleMin": 30,
-    "sleepWhenIdle": false,
+    "sleepWhenIdle": true,
     "sleepIdleMin": 30,
     "keepAwakeWhileWorking": true,
     "cpuBusyPct": 25,

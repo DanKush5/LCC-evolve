@@ -17,7 +17,7 @@ export const POWER_DEFAULTS = {
   tickSec: 60,
   ignoreShellPattern: 'mcp|npx|uvx', // long-lived helpers under claude.exe that are not work (MCP servers)
 };
-export const powerOpts = cfg => ({ ...POWER_DEFAULTS, ...(cfg?.power || {}) });
+export const powerOpts = cfg => ({ ...POWER_DEFAULTS, ...(cfg?.power || {}), sleepIdleMin: Math.max(30, cfg?.power?.sleepIdleMin ?? POWER_DEFAULTS.sleepIdleMin) });
 
 const mins = (now, t) => (t ? (now - t) / 60000 : Infinity);
 
@@ -42,6 +42,7 @@ export function decide(s, o) {
   const blockers = [];
   if (!o.sleepWhenIdle) blockers.push('sleepWhenIdle off');
   if (s.serverUp && !out.stopServer) blockers.push('local model in use');
+  if (taskIdle < o.sleepIdleMin && !s.tasks) blockers.push(`LC work active ${Math.round(taskIdle)} min ago`);
   if (s.tasks > 0) blockers.push(`${s.tasks} lc task(s)`);
   if (chatIdle < o.sleepIdleMin) blockers.push(`Claude chat active ${Math.round(chatIdle)} min ago`);
   if (s.claudeShells > 0) blockers.push(`${s.claudeShells} shell(s) running under Claude`);

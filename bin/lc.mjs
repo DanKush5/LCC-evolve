@@ -40,6 +40,8 @@ import * as fcli from './fleetcli.mjs';
 import * as cfgm from './config.mjs'; // layered config (defaults/models/profile/calibration/user.json)
 import { lockedMsg } from './configcmd.mjs';
 
+import { beginWork, localPolicy, savedSettings, serviceStatus, withWork } from './availability.mjs';
+
 const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // ---------- config ----------
@@ -742,6 +744,11 @@ export const CTX_OVERFLOW = /context size has been exceeded|exceeds the availabl
 async function postJson(cfg, route, body) {
   // fleet-hooks: route to the least-loaded model PC; a dropped request is re-sent to another one
   if (fleet.enabled(cfg)) return fleet.post(cfg, HOME, body, c => postJsonOnce(c, route, body), { slot: SLOT_CTX.getStore()?.slot });
+  const request = () => postLocal(cfg, route, body);
+  if (SLOT_CTX.getStore()?.usageLease) return request();
+  return withWork(HOME, localPolicy(cfg, HOME), request);
+}
+async function postLocal(cfg, route, body) {
   const maint = path.join(HOME, 'state', 'maintenance.json');
   for (let i = 0, waited = 0; ; i++) {
     try { return await postJsonOnce(cfg, route, body); } catch (e) {
@@ -758,7 +765,7 @@ async function postJsonOnce(cfg, route, body) {
   const data = Buffer.from(JSON.stringify(body));
   return new Promise((resolve, reject) => {
     const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: {
-      'content-type': 'application/json', 'content-length': data.length, ...(cfg.apiKey ? { authorization: 'Bearer ' + cfg.apiKey } : {}) } }, res => {
+      'content-type': 'application/json', 'content-length': data.length, ...(cfg.fleetMinuteLimit ? { 'x-lc-active-minutes': cfg.fleetMinuteLimit } : {}), ...(cfg.apiKey ? { authorization: 'Bearer ' + cfg.apiKey } : {}) } }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('end', () => {
@@ -846,8 +853,14 @@ function diffStat(diff) {
 }
 
 const kvAdmit = cfg => { const k = cfg.coordination?.kvAdmission || {}; if (k.enabled === false || !cfg.server?.ctx) return undefined; const pool = +cfg.server.ctx; return { budget: Math.round(pool * (k.poolPct ?? 0.85)), hard: Math.round(pool * (k.hardPct ?? 0.95)), reserve: k.reserveTokens ?? 20000 }; };
-const coordOpts = cfg => fleet.wrapOpts(cfg, HOME, { admit: kvAdmit(cfg), cap: cfg.coordination?.maxActiveTasks ?? 10, share: cfg.coordination?.maxPerAgentWhenBusy ?? 4, noTaskWarnMin: cfg.coordination?.noTaskWarnMin ?? 5, claimTtlMin: cfg.coordination?.claimTtlMin ?? 120, maxAgeMs: 12 * 3600 * 1000 },
-  () => ({ queued: coord.queueState(HOME, 12 * 3600 * 1000).entries.filter(e => e.state === 'queued').length })); // fleet-hooks: cap/KV budget = sum over PCs that are up
+const availability = cfg => serviceStatus(HOME, localPolicy(cfg, HOME));
+const coordOpts = cfg => fleet.wrapOpts(cfg, HOME, { admissionHold: () => {
+  if (fleet.enabled(cfg)) return null;
+  const a = availability(cfg);
+  return a.phase === 'open' ? null : a;
+}, admit: kvAdmit(cfg), cap: cfg.coordination?.maxActiveTasks ?? 10, share: cfg.coordination?.maxPerAgentWhenBusy ?? 4, noTaskWarnMin: cfg.coordination?.noTaskWarnMin ?? 5, claimTtlMin: cfg.coordination?.claimTtlMin ?? 120, maxAgeMs: 12 * 3600 * 1000 },
+  () => ({ queued: coord.queueState(HOME, 12 * 3600 * 1000).entries.filter(e => e.state === 'queued').length,
+    startLocal: cfg.autoStart === false || coord.readDrain(HOME) ? null : () => startServer(cfg, true) })); // fleet-hooks: cap/KV budget = sum over PCs that are up
 
 // allow globs -> claim paths: `test/**` and `src/*.ts` claim their folder, plain paths claim the file.
 export function allowToClaims(allow) {
@@ -2416,18 +2429,38 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
     if (!chk.ok) return save(paths(taskFile), { task: taskFile, agent, role: meta.role, status: 'CLAIMED', error: 'files claimed by another agent: ' + chk.holders.join('; ') });
     snapshotClaims(root, agent, claims);
   }
-  const slot = await coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root, dir: path.dirname(taskFile), ...(ropts.chain ? { chain: ropts.chain } : {}), ...(meta.role === 'browsertest' ? { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) } : {}) },
-    w => console.log(`  ${name}: queued at position ${w.position} (${w.running}/${opts.cap} running), est. wait ~${w.waitSec}s${w.hold ? `; DRAIN HOLD (${w.hold}): starts when it is released` : ''}`));
+  let parked = !!cfg._startAfterWindow;
+  const checkAdmission = opts.admissionHold;
+  opts.admissionHold = () => {
+    const hold = checkAdmission();
+    if (hold) parked = true;
+    return hold;
+  };
+  const takeSlot = () => coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root, dir: path.dirname(taskFile), ...(ropts.chain ? { chain: ropts.chain } : {}), ...(meta.role === 'browsertest' ? { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) } : {}) },
+    w => { console.log(`  ${name}: queued at position ${w.position} (${w.running}/${opts.cap} running), est. wait ~${w.waitSec}s${w.hold ? `; DRAIN HOLD (${w.hold}): starts when it is released` : ''}`); });
+  let slot, lease;
+  for (;;) {
+    slot = await takeSlot();
+    if (fleet.enabled(cfg)) break; // actual host meters each routed request
+    try { lease = await beginWork(HOME, localPolicy(cfg, HOME)); }
+    catch (err) { await coord.releaseSlot(HOME, slot); throw err; }
+    if (!lease.denied) break;
+    await coord.releaseSlot(HOME, slot); // crossed a boundary after admission
+  }
   const redraw = () => coord.updateBoard(ropts.boardRoot || root, HOME, opts, () => {}).catch(() => {});
-  await redraw();
   try {
-    const r = await SLOT_CTX.run({ slot, opts }, () => runTaskInner(cfg, taskFile, root, agent, ropts));
+    await redraw();
+    const r = await SLOT_CTX.run({ slot, opts, usageLease: !!lease }, async () => {
+      // A task parked overnight can obtain a slot after the watcher unloaded the model.
+      if (parked && !fleet.enabled(cfg) && cfg.autoStart !== false && !(await isUp(cfg)) && !(await startServer(cfg, true, true))) throw new Error('LC model did not start after reopening');
+      return runTaskInner(cfg, taskFile, root, agent, ropts);
+    });
     if (r && typeof r === 'object') { r.agent = agent; save(paths(taskFile), r); }
     return r;
   } finally {
     // Model-driven test browsers never outlive their task (profile deleted with them).
     const b = OPEN_BROWSERS.get(taskFile); if (b) { OPEN_BROWSERS.delete(taskFile); await b.close(); }
-    await coord.releaseSlot(HOME, slot);
+    try { await lease?.end(); } finally { await coord.releaseSlot(HOME, slot); }
     await redraw();
   }
 }
@@ -3058,12 +3091,18 @@ const pidFile = () => path.join(HOME, 'logs', 'server.pid');
 
 // Start llama-server detached (it outlives this process and the calling agent's shell), then wait for /health.
 // One start at a time machine-wide: two llama-server processes loading at once crash in CUDA init.
-async function startServer(cfg, quiet) {
-  return coord.withLock(path.join(HOME, 'state', 'start.lock'), () => startServerInner(cfg, quiet), { waitMs: 600000, staleMs: 600000 });
+async function startServer(cfg, quiet, admitted = false) {
+  return coord.withLock(path.join(HOME, 'state', 'start.lock'), () => startServerInner(cfg, quiet, admitted), { waitMs: 600000, staleMs: 600000 });
 }
-async function startServerInner(cfg, quiet) {
+async function startServerInner(cfg, quiet, admitted) {
   // fleet-hooks: an orchestrator without its own model (useLocal false) only needs some worker PC up (wakes them)
   if (fleet.enabled(cfg) && fleet.fleetOpts(cfg).useLocal === false) { const ok = await fleet.ensureAvailable(cfg, HOME, { log: quiet ? () => {} : console.log }); if (ok) await ensureWatcher(cfg); return ok; }
+  const allowed = availability(cfg);
+  if (allowed.phase !== 'open' && !admitted && !SLOT_CTX.getStore()?.usageLease) {
+    if (fleet.enabled(cfg)) return fleet.ensureAvailable(cfg, HOME, { log: quiet ? () => {} : console.log });
+    console.log('LC model start deferred: ' + allowed.reason);
+    return false;
+  }
   if (fs.existsSync(path.join(HOME, 'state', 'maintenance.json')) && !process.env.LC_MAINT_OK) { console.log('local model under maintenance (state/maintenance.json); not starting'); return false; }
   if (await isUp(cfg)) { if (!quiet) console.log(`already running at ${cfg.baseUrl}`); return true; }
   const s = cfg.server;
@@ -3112,7 +3151,7 @@ async function startServerInner(cfg, quiet) {
 // the idle watcher. Returns true when it recycled.
 async function maybeRecycle(cfg, why, log = console.log) {
   const o = pw.powerOpts(cfg);
-  if (o.recycleAtWaveEnd === false) return false;
+  if (o.recycleAtWaveEnd === false || availability(cfg).phase !== 'open') return false;
   if (coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries.length) return false; // another wave is running
   if (coord.readDrain(HOME)) return false; // a drain hold owns the server (benchmark / controlled restart)
   if (!(await isUp(cfg))) return false;
@@ -3321,6 +3360,7 @@ export async function drainRestart(cfg, o = {}) {
 async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tickSec = 0 } = {}) {
   const o = pw.powerOpts(cfg), f = watchFiles();
   if (tickSec) o.tickSec = tickSec;
+  let settings = savedSettings(HOME);
   const head = headStartMin * 60000;
   fs.mkdirSync(path.dirname(f.pid), { recursive: true }); fs.mkdirSync(path.dirname(f.log), { recursive: true });
   if (!once) {
@@ -3341,7 +3381,15 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
       await new Promise(r => setTimeout(r, once ? 2000 : o.tickSec * 1000)); // once: a short CPU sample
       if (head && Date.now() - started > 10 * 60000) { log('test mode ended after 10 min without sleeping; watcher exits (lc watch start for the normal one)'); return 0; }
       const now = Date.now();
-      const tasks = coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries.length + fleet.workerBusy(HOME); // fleet-hooks: remote requests/jobs on this worker PC count as work
+      const latest = savedSettings(HOME);
+      if (latest !== settings) {
+        settings = latest;
+        Object.assign(o, pw.powerOpts(loadConfig()));
+        if (tickSec) o.tickSec = tickSec;
+        if (o.enabled === false) { log('watcher disabled in settings'); return 0; }
+      }
+      const service = availability(cfg);
+      const tasks = coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries.length + fleet.workerBusy(HOME) + (service.active ?? 1); // fleet-hooks: remote requests/jobs on this worker PC count as work
       if (tasks) lastTaskAt = now;
       const cpuPct = cpu();
       if (cpuPct >= o.cpuBusyPct) lastCpuBusyAt = now;
@@ -3364,7 +3412,7 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
           let fresh = cfg; try { fresh = loadConfig(); } catch {}
           const drift = serverDrift(fresh, liveServerCmdline());
           set('drift', drift ? `server not running the configured settings (${drift}); restarts when idle` : '');
-          if (drift && !tasks && !(act && act.busy) && !coord.readDrain(HOME) && !dry) { await recycleServer(fresh, log, `config drift: ${drift}`); set('drift', ''); }
+          if (drift && service.phase === 'open' && !tasks && !(act && act.busy) && !coord.readDrain(HOME) && !dry) { await recycleServer(fresh, log, `config drift: ${drift}`); set('drift', ''); }
           // VRAM spill: the server's shared (system) GPU memory beyond the pinned host buffers (~1-1.5 GB measured)
           const sh = llamaSharedGB();
           set('spill', sh != null && sh > 2.5 ? `llama-server uses ${sh.toFixed(1)} GB shared GPU memory (VRAM spill: lower ctx/slots or close GPU apps)` : '');
@@ -3438,9 +3486,24 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
           }
         } catch {}
       }
-      if (!dry && serverUp && !tasks && act && !act.busy && now - lastTaskAt >= (o.recycleIdleMin ?? 3) * 60000 && now - lastRecycleAt > 15 * 60000) {
+      if (!dry && service.phase === 'open' && serverUp && !tasks && act && !act.busy && now - lastTaskAt >= (o.recycleIdleMin ?? 3) * 60000 && now - lastRecycleAt > 15 * 60000) {
         lastRecycleAt = now;
         if (await maybeRecycle(cfg, `${Math.round((now - lastTaskAt) / 60000)} min without tasks`, log)) lastSig = null;
+      }
+      // Use the model-only stop path. shutdownAll also kills *queued* LC processes.
+      // The ten-minute drain can clear early; unload at cutoff or exhausted budget.
+      if (service.phase === 'closed' || service.phase === 'budget') {
+        d.stopServer = false;
+        if (!dry && serverUp && act && !act.busy && service.active === 0 && !fleet.workerBusy(HOME) &&
+            !coord.activeSlots(HOME, 12 * 3600 * 1000).length && !coord.readDrain(HOME)) {
+          const last = await serverActivity(cfg);
+          const current = availability(cfg);
+          if (last && !last.busy && last.sig === act.sig && current.phase === service.phase && current.active === 0 &&
+              !fleet.workerBusy(HOME) && !coord.activeSlots(HOME, 12 * 3600 * 1000).length) {
+            log('unloading idle LC model: ' + current.reason);
+            stopServer(cfg);
+          }
+        }
       }
       if (coord.readDrain(HOME)) { d.stopServer = false; d.sleep = false; d.blockers = [...(d.blockers || []), 'drain hold active']; d.holdAwake = true; }
       if (!dry && d.holdAwake !== held) { await h.ask(d.holdAwake ? 'hold' : 'release'); held = d.holdAwake; log(held ? 'holding Windows awake (work in progress)' : 'released the keep-awake request'); }
@@ -3459,7 +3522,7 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
         // hand the sleep call to a detached one-shot and exit. Nothing of lc is left running across the sleep.
         // Last look right before closing anything: the server must have nothing running and nothing new.
         const last = (await isUp(cfg)) ? await serverActivity(cfg) : { busy: false, sig: lastSig };
-        if (!last || last.busy || (lastSig !== null && last.sig !== lastSig) || coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries.length) {
+        if (!last || last.busy || (lastSig !== null && last.sig !== lastSig) || availability(cfg).active !== 0 || fleet.workerBusy(HOME) || coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries.length) {
           log('the model got a request just before sleep; not sleeping'); lastTaskAt = Date.now(); lastBlock = ''; continue;
         }
         log('everything idle (server idle, no tasks, chats, shells, VMs, input, CPU): closing everything lc started before sleep');
@@ -3523,7 +3586,7 @@ const USAGE = `lc: local coding worker
   lc config [get|set|unset|lock|unlock|profile|path|validate|import]   view/edit settings (user.json); plain = summary with sources
   lc capacity                            how many leads / parallel waves / tasks per wave this machine supports, with sources
   lc calibrate [--quick] [--minutes N]   tune server settings (parallel, ctx, batch, KV cache, threads) for this GPU/RAM; or use lc gui
-  lc gui                            settings and calibration in the browser (local only)
+  lc gui                            persistent live activity, availability, settings and calibration in the browser (local only)
   lc setup skills                   render the harness skill files (setup.ps1 does the rest of the setup)
   lc load [--json]                  machine-wide queue: running / queued / estimated wait for a new task
   lc run ... --review               after the wave, two local reviewers (spec + bugs lenses) check every staged diff
@@ -3725,7 +3788,10 @@ async function main(argv) {
       if (!saidMaint) { let why = ''; try { why = JSON.parse(fs.readFileSync(maint, 'utf8')).reason || ''; } catch {} console.log(`local model under maintenance (${why}); tasks will start when it ends`); saidMaint = true; }
       await new Promise(r => setTimeout(r, 15000));
     }
-    if (!(await isUp(cfg)) && (cfg.autoStart === false || !(await startServer(cfg, true)))) { await health(cfg, false); return 1; }
+    const service = availability(cfg);
+    cfg._startAfterWindow = cfg.autoStart !== false && (fleet.enabled(cfg) ? fleet.allModelWindowsClosed(cfg, HOME) : service.phase !== 'open');
+    if (cfg._startAfterWindow) console.log(`LC tasks will queue: ${service.reason || 'all model PCs are outside their availability policy'}`);
+    else if (!(await isUp(cfg)) && (cfg.autoStart === false || !(await startServer(cfg, true)))) { await health(cfg, false); return 1; }
     if (flag('chain') && args.length > 1) {
       // run several dependency-free waves back to back in ONE process (one background command, one wake-up)
       const rest = process.argv.slice(2).filter(a => a !== 'run' && a !== '--chain' && !args.includes(a));
@@ -3977,7 +4043,8 @@ async function main(argv) {
         console.log(`fleet: remote run failed (${e.message}); running here instead`);
       }
     }
-    if (!res) res = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: +flag('timeout', 1800) * 1000 });
+    if (!res) res = await withWork(HOME, localPolicy(cfg, HOME), () =>
+      spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: +flag('timeout', 1800) * 1000 }));
     const out = `${res.stdout || ''}${res.stderr || ''}`;
     const logDir = path.join(root, '.lc', 'logs');
     fs.mkdirSync(logDir, { recursive: true });

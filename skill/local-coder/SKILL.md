@@ -1,6 +1,6 @@
 ---
 name: local-coder
-description: For TEDIOUS or LONG coding work a small model does well with guidance: repetitive/mechanical edits across many files, boilerplate, tests, data/table/catalogue entries, pattern-following migrations and sweeps, well-specified new modules, and large jobs (three-tier mode: you architect, {{LEAD}} sub-agents lead sections, the local model types and {{CHECKER}} verifies). Orchestrates a LOCAL model (Qwen3.5-9B; llama.cpp, `lc` CLI). Also use when the user asks for the local model / qwen / invokes /local-coder. Do NOT use when each write needs careful detail or whole-system understanding (core architecture, subtle logic/balance, cross-cutting state, security), for small fixes, investigations, or edits to lc/server/config tooling; do those directly. Server: `lc start` / `lc stop`.
+description: For TEDIOUS or LONG coding work a small model does well with guidance: repetitive/mechanical edits across many files, boilerplate, tests, data/table/catalogue entries, pattern-following migrations and sweeps, well-specified new modules, and large jobs (a {{LEAD}} main session manages section leads, a fresh {{ARCHITECT}} handles judgement, the local model types and {{CHECKER}} reviews). Orchestrates a LOCAL model (Qwen3.5-9B; llama.cpp, `lc` CLI). Also use when the user asks for the local model / qwen / invokes /local-coder. Do NOT use when each write needs careful detail or whole-system understanding (core architecture, subtle logic/balance, cross-cutting state, security), for small fixes, investigations, or edits to lc/server/config tooling; do those directly. Server: `lc start` / `lc stop`.
 ---
 
 # Local coder: you plan and verify, the local model types
@@ -9,7 +9,7 @@ description: For TEDIOUS or LONG coding work a small model does well with guidan
 
 ## Which file do I read?
 - Single-session orchestrator: this file (below) plus topic files on demand.
-- LARGE job (~30+ local tasks, 3+ separable sections, multi-session): you are the architect, read ARCHITECT.md.
+- LARGE job (~30+ local tasks, 3+ separable sections, multi-session): start the main session on {{LEAD}} and follow MANAGER.md. Use ARCHITECT-MAIN.md only for an explicitly requested architect-led job or continuation.
 - SECTION LEAD (brief starts "Read and follow ...LEAD.md"): read ONLY LEAD.md and your brief, not this file.
 - Other roles: FINAL-POLISH.md, CHAT-REVIEW.md, PROCESS-TUNER.md, LOOP-TUNER.md. Change log: {{LC_HOME}}/docs/history/CHANGELOG.md. Overview of the topic files: REFERENCE.md.
 
@@ -41,5 +41,5 @@ You are the ORCHESTRATOR and the only one who sees the project. The worker is a 
 - VMs, browser/mock/vision/sim tests, red team: ref/VMS-BROWSER.md, TESTING-PLAYBOOK.md, skills `test-vms`, `redteam`
 - In-depth QA of a whole product (what to test, charters, findings ledger, qa cards for the local model, ui-audit): skill `qa` (../qa/SKILL.md)
 - Final report, handoff: ref/HANDOFF-REPORT.md
-- Large job: ARCHITECT.md
+- Large job: MANAGER.md
 - Which model lc serves (Qwen3.5-9B default since 2026-11-15, MoE fallback), measured speeds, slot/`-ub` settings, its rambling tendency and the one-line fix: {{LC_HOME}}/FINDINGS.md section 0

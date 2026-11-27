@@ -96,7 +96,7 @@ export function decodeTpsFromLog(text, n = 5) {
   const matches = []
   
   for (let i = lines.length - 1; i >= 0; i--) {
-    const m = lines[i].match(/^\s*eval time\b.*?([\d.]+) tokens per second/)
+    const m = lines[i].match(/(?:^|[|:])\s*eval time\b.*?(\d+(?:\.\d+)?) tokens per second/i)
     if (m) {
       matches.push(parseFloat(m[1]))
       if (matches.length >= n) break

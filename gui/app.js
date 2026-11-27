@@ -21,6 +21,7 @@ async function api(method, path, body) {
 }
 
 let data = null, models = null, view = null, showAdvanced = false, errors = {}, calibHandle = null, fleetHandle = null;
+let activityHandle = null;
 let pending = { set: {}, unset: new Set() };
 
 function el(tag, attrs, ...children) {
@@ -98,15 +99,15 @@ function renderHeader() {
     serverBtn.disabled = true;
     showStatus((up ? 'Stopping' : 'Starting') + ' server...');
     try {
-      await api('POST', '/api/server/' + (up ? 'stop' : 'start'));
+      const result = await api('POST', '/api/server/' + (up ? 'stop' : 'start'));
       data = await api('GET', '/api/config');
       render();
-      showStatus(up ? 'Server stopped' : 'Server started');
+      showStatus(result.ok && data.serverUp !== up ? (up ? 'Server stopped' : 'Server started') : result.output || 'Server status did not change.');
     } catch (e) { serverBtn.disabled = false; showStatus('Server: ' + e.message); }
   } }, up ? 'Stop server' : 'Start server');
 
   const header = el('div', { class: 'header' },
-    el('h1', {}, 'lc settings'),
+    el('h1', {}, 'Local coder'),
     el('label', {}, 'Profile ', profile),
     el('label', {}, 'Model ', model),
     el('span', {}, 'Server: ', up ? 'running ' : 'stopped ', serverBtn),
@@ -123,6 +124,7 @@ function renderNav() {
   const mk = name => el('button', { class: 'nav-btn', 'aria-current': view === name ? 'page' : null,
     onclick: () => { view = name; render(); } }, name);
   const nav = el('nav', { 'aria-label': 'Settings groups' });
+  nav.appendChild(mk('Activity'));
   for (const g of data.schema.groups) {
     const keys = Object.values(data.schema.keys).filter(k => k.group === g);
     if (keys.some(k => !k.advanced || showAdvanced)) nav.appendChild(mk(g));
@@ -205,10 +207,19 @@ function stopCalib() { if (calibHandle) { try { calibHandle.unmount(); } catch (
 function stopFleet() { if (fleetHandle) { try { fleetHandle.unmount(); } catch (e) { /* ignore */ } fleetHandle = null; } }
 
 function renderMain() {
+  if (activityHandle) { activityHandle.unmount(); activityHandle = null; }
   stopCalib();
   stopFleet();
   const main = el('main', { role: 'main' });
   const ctx = { api, getConfig: () => data, reloadConfig: async () => { data = await api('GET', '/api/config'); } };
+  if (view === 'Activity') {
+    activityHandle = window.LCActivity.mount(main, { api, el, updateServer(up) {
+      if (data.serverUp === up) return;
+      data.serverUp = up;
+      document.querySelector('.header')?.replaceWith(renderHeader());
+    } });
+    return main;
+  }
   if (view === 'Fleet') {
     const box = el('div', { id: 'fleet-panel' });
     main.appendChild(box);
@@ -277,7 +288,7 @@ async function save() {
 function render() {
   const app = document.getElementById('app');
   if (!app || !data) return;
-  if (!view) view = data.schema.groups[0];
+  if (!view) view = 'Activity';
   const body = el('div', { class: 'nav' }, renderNav(), renderMain());
   const parts = [renderHeader(), body, renderSaveBar(),
     el('div', { id: 'status', class: 'status-line', role: 'status', 'aria-live': 'assertive' })];

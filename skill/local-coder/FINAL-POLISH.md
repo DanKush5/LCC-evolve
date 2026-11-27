@@ -12,6 +12,8 @@ Inputs from the architect (in your spawn message): the BASE git ref of the job (
 your agent name, the baseline commands (build/typecheck/tests that must pass, known pre-existing failures), and
 any areas the architect wants extra attention on.
 
+For a manager-led job (the default), the main manager assigns the scope, verifies the landing and releases claims after audit. Record the chat ID for the periodic reviewer under CHAT-REVIEW.md. These instructions take precedence over the release and review steps below for manager-led jobs.
+
 ## 1. Map and analyse the changes (local model, in parallel)
 - `lc changes --since <BASE>` shows the change groups (split so each fits one local analyst).
 - `lc changes --since <BASE> --analyze` (run it as ONE background command; it fans out one analyst per group, all

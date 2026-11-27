@@ -29,7 +29,7 @@ product code and you do not run section work.
 3. Distillation: if `<repo>/.lcmem/` lessons repeat across waves, fold the general ones into the role prompt (and say so);
    keep repo-specific ones in `.lcmem`.
 4. Log every change in `docs/history/CHANGELOG.md` in the lc-kit repo (format in the file) with the evidence and the metric you expect to move.
-5. End with a short cycle report. The architect resumes you (SendMessage, your context intact) after 2-3 new waves have been archived; then go to 1 and compare against the previous row. Revert a change that made a metric worse. (No idle sleeping: event-driven resumes cost nothing while nothing happens.)
+5. End with a short cycle report. The main session resumes you (SendMessage, your context intact) after 2-3 new waves have been archived; then go to 1 and compare against the previous row. Revert a change that made a metric worse. (No idle sleeping: event-driven resumes cost nothing while nothing happens.)
 
 ## Report (at most 30 lines)
 Table of cycles and metrics, each change with its evidence and effect, what you reverted, proposals you did not make

@@ -851,6 +851,24 @@
       "help": "Additional programs allowed in lockdown mode.",
       "type": "list"
     },
+    "power.serviceHours": {
+      "group": "Power & idle",
+      "label": "LC service hours",
+      "help": "Daily hours in this PC's local time. The drain period closes admission before the end. Use HH:MM-HH:MM or leave empty for all day.",
+      "type": "string"
+    },
+    "power.drainMinutes": {
+      "group": "Power & idle",
+      "label": "Drain before cutoff",
+      "help": "Minutes before the end of service hours to stop accepting new work and let admitted work finish.",
+      "type": "int", "unit": "min", "min": 0, "max": 1439
+    },
+    "power.dailyActiveMinutes": {
+      "group": "Power & idle",
+      "label": "Daily active-minute budget",
+      "help": "Shared across concurrent LC work on this PC. New work waits after the budget is reached. Zero means unlimited.",
+      "type": "int", "unit": "min", "min": 0, "max": 1440
+    },
     "power.enabled": {
       "group": "Power & idle",
       "label": "Power enabled",
@@ -872,8 +890,9 @@
     },
     "power.sleepIdleMin": {
       "group": "Power & idle",
-      "label": "Sleep idle min",
-      "help": "The minimum idle time in minutes before the system sleeps.",
+      "label": "Sleep after inactivity",
+      "min": 30,
+      "help": "The Windows idle watcher requires at least 30 minutes of inactivity before sleep.",
       "type": "int",
       "unit": "min"
     },

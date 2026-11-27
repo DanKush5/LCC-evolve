@@ -161,7 +161,7 @@ test('refuses a foreign dir without marker, --force replaces it', async () => {
   assert(fs.existsSync(path.join(dest, '.lc-kit-rendered')));
 });
 
-test('codex renders skills to .agents/skills and two agent TOMLs with the right models', async () => {
+test('codex renders skills to .agents/skills and agent TOMLs with the right models', async () => {
   const tmp = makeTmpHome();
   createSkillSource(tmp, 'local-coder');
   setupEnv(tmp);
@@ -182,6 +182,10 @@ test('codex renders skills to .agents/skills and two agent TOMLs with the right 
   const model = (t) => (/^model = "(.*)"$/m.exec(t) || [])[1];
   assert.equal(model(lead), cfg.agents.lead ?? undefined);
   assert.equal(model(checker), cfg.agents.checker ?? undefined);
+  const architect = fs.readFileSync(path.join(tmp, '.codex', 'agents', 'lc-architect.toml'), 'utf8');
+  assert.equal(model(architect), cfg.agents.architect ?? undefined);
+  assert(architect.includes('local-coder/ARCHITECT.md'));
+  assert(fs.readFileSync(path.join(tmp, 'agent-instructions.codex.md'), 'utf8').includes('follow MANAGER.md'));
   assert(!lead.includes('{{') && !checker.includes('{{'));
 });
 

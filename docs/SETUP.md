@@ -35,7 +35,7 @@
 
 ## Choosing profile and model
 - **Anthropic** → Claude Code harness
-- **OpenAI** → Codex CLI harness (skills render to `~/.agents/skills`, subagents `lc-lead` / `lc-checker` to `~/.codex/agents/*.toml`, global rules go in `~/.codex/AGENTS.md`; `CODEX_HOME` overrides `~/.codex`)
+- **OpenAI** → Codex CLI harness (skills render to `~/.agents/skills`, subagents `lc-lead`, `lc-architect` and `lc-checker` to `~/.codex/agents/*.toml`, global rules go in `~/.codex/AGENTS.md`; `CODEX_HOME` overrides `~/.codex`)
 - Setup uses `qwen3.5-9b` (5.7 GB, minVramGB 8) when it fits the GPU, otherwise the largest catalogue model that fits; on CPU it considers models with minVramGB up to 4; `-Model <id>` overrides
 
 ## Optional hardening

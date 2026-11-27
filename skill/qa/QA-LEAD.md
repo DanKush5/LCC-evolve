@@ -1,13 +1,13 @@
 # QA lead rulebook (delta to LEAD.md)
 
-Read `{{LC_HOME}}/skill/local-coder/LEAD.md` first; its rules hold except these overrides. You own one
+Read `{{SKILL_ROOT}}/local-coder/LEAD.md` first; its rules hold except these overrides. You own one
 QA SECTION (charters in your brief); every real problem ends `verified` or explicitly parked.
 
 ## Overrides
 - O1 (LEAD rule 7): for your section you MAY run browsertest tasks on your brief's VM, `lc browse`/`lc ui-audit`/
   `lc vdiff`/`lc crop` against your brief's server, your section's sims (one per `lc sh`) and the focused gate in your brief.
 - O2 (LEAD rule 1): you may Read QA artifacts (`.lc/qa/*`, audit txt/json, crop PNGs, check JSON). Source only via `lc ask`.
-- O3 (handoff): also hand back at once on a blocker or never-rule finding.
+- O3 (handoff): return BLOCKED or ESCALATION for a blocker or never-rule finding. Record evidence and settle in-flight work first.
 
 ## Loop per wave (`tasksPerWave` tasks; `lc capacity`)
 0. Browser charters: prefer a scripted `lc browse` walk (JSON steps) over an LLM browsertest walker; never more than one browser task of yours in flight while coder tasks are queued (the scheduler enforces one machine-wide).

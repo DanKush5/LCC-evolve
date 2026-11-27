@@ -16,6 +16,8 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHostSampler } from './host-samples.mjs';
+import { beginWork, localPolicy, serviceStatus, withFleetLimit } from './availability.mjs';
 import * as fleet from './fleet.mjs';
 
 export const WORKER_DEFAULTS = {
@@ -83,6 +85,7 @@ export function gameCandidate(samples, { gpu3dPct, exclude }) {
 // deps (from lc.mjs): { startServer(cfg, quiet), stopServer(cfg), isUp(cfg), serverActivity(cfg), ensureWatcher(cfg) }
 export async function runWorker(cfg, home, deps, { log = m => console.log(`${new Date().toISOString()} ${m}`) } = {}) {
   const o = workerOpts(cfg);
+  const hostSamples = deps.hostSamples || createHostSampler();
   const key = fleet.readKey(home, { worker: o });
   if (key.length < 32) { log(`no fleet key: create one on the orchestrator (lc fleet key) and copy ${o.keyFile} to this PC`); return 1; }
   const wsRoot = path.resolve(home, o.jobs.workspaces);
@@ -110,9 +113,9 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
   };
 
   // ----- model proxy -----
-  const ensureModel = async () => {
+  const ensureModel = async (admitted = false) => {
     if (await deps.isUp(cfg)) return true;
-    if (!starting) starting = (async () => { log('model requested: starting llama-server'); return deps.startServer(cfg, true); })().finally(() => { starting = null; });
+    if (!starting) starting = (async () => { log('model requested: starting llama-server'); return deps.startServer(cfg, true, admitted); })().finally(() => { starting = null; });
     return starting;
   };
   const proxy = (req, res, body) => new Promise(resolve => {
@@ -160,7 +163,7 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
     return out;
   };
   const prepLocks = new Map();
-  const startJob = (repo, cmd, timeoutSec) => {
+  const startJob = (repo, cmd, timeoutSec, lease) => {
     const id = crypto.randomBytes(8).toString('hex');
     const dir = path.join(wsRoot, repo);
     const j = { id, repo, cmd, out: '', done: false, code: null, startedAt: Date.now(), timeoutSec: Math.min(Math.max(+timeoutSec || 1800, 10), 6 * 3600), changed: [] };
@@ -200,6 +203,7 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
         if (n) writeRec(repo, rec);
       } catch (e) { j.out += `\n[lc worker] ${e.message}\n`; j.code = j.code ?? 1; j.error = e.message; }
       j.done = true; j.endedAt = Date.now(); touch();
+      await lease.end().catch(e => log('usage ledger: ' + e.message));
       try { const ld = path.join(wsRoot, '_logs'); fs.mkdirSync(ld, { recursive: true }); fs.writeFileSync(path.join(ld, `${new Date(j.startedAt).toISOString().replace(/[:.]/g, '-')}-${repo}.log`), `$ ${cmd}\nexit ${j.code}\n${j.out}`);
         const logs = fs.readdirSync(ld).sort(); for (const f of logs.slice(0, Math.max(0, logs.length - o.jobs.keepLogs))) fs.rmSync(path.join(ld, f), { force: true }); } catch {}
     })();
@@ -223,27 +227,34 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
         return send(res, 401, { error: 'bad key' });
       }
       const u = new URL(req.url, 'http://x');
+      if (req.method === 'GET' && u.pathname === '/telemetry') return send(res, 200, hostSamples.read());
       const pause = readPause(home);
+      const policy = localPolicy(cfg, home);
+      const availability = serviceStatus(home, policy);
       if (req.method === 'GET' && u.pathname === '/status') {
         let model = { disabled: !o.model };
         if (o.model) {
           const up = await deps.isUp(cfg), act = up ? await deps.serverActivity(cfg) : null;
           model = { up, starting: !!starting, slots: cfg.server?.parallel, ctx: cfg.server?.ctx, vision: !!cfg.server?.vision, busy: act?.busyCount ?? (act?.busy ? 1 : 0) };
         }
-        return send(res, 200, { name: o.name, version: 1, paused: pause, model, jobs: { enabled: o.jobs.enabled, running: running(), max: o.jobs.max, cpus: os.cpus().length, cpu: os.cpus()[0]?.model, freeMemGB: +(os.freemem() / 1073741824).toFixed(1) }, inflight, uptimeSec: Math.round(process.uptime()) });
+        return send(res, 200, { name: o.name, version: 1, paused: pause, availability, model, jobs: { enabled: o.jobs.enabled, running: running(), max: o.jobs.max, cpus: os.cpus().length, cpu: os.cpus()[0]?.model, freeMemGB: +(os.freemem() / 1073741824).toFixed(1) }, inflight, uptimeSec: Math.round(process.uptime()) });
       }
       if (req.method === 'POST' && u.pathname.startsWith('/v1/')) {
         if (!o.model) return send(res, 404, { error: 'this worker does not serve a model' });
         if (pause) return send(res, 503, { error: `worker paused (${pause.reason || pause.mode})` });
         const body = await readBody(req, 64 * 1048576);
+        const reqLimit = req.headers['x-lc-active-minutes'];
+        const lease = await beginWork(home, withFleetLimit(localPolicy(cfg, home), reqLimit == null ? 0 : Number(reqLimit)));
+        if (lease.denied) return send(res, 503, { error: lease.denied.reason });
+        if (readPause(home)) { await lease.end(); return send(res, 503, { error: 'worker paused' }); }
         inflight++; touch();
         try {
-          if (!(await ensureModel())) return send(res, 503, { error: 'model failed to start on ' + o.name });
+          if (!(await ensureModel(true))) return send(res, 503, { error: 'model failed to start on ' + o.name });
           await proxy(req, res, body);
-        } finally { inflight--; touch(); }
+        } finally { inflight--; touch(); await lease.end(); }
         return;
       }
-      if (req.method === 'POST' && u.pathname === '/model/start') return send(res, 200, { ok: o.model && !pause ? await ensureModel() : false });
+      if (req.method === 'POST' && u.pathname === '/model/start') return send(res, 200, { ok: o.model && !pause && availability.phase === 'open' ? await ensureModel() : false });
       if (req.method === 'POST' && u.pathname === '/model/stop') { if (o.model) deps.stopServer(cfg); return send(res, 200, { ok: true }); }
       // ----- sync + jobs -----
       if (u.pathname.startsWith('/sync/') || u.pathname === '/job' || u.pathname === '/file') {
@@ -300,7 +311,14 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
         const why = jobAllowed(b.cmd, o.jobs.allow);
         if (why) return send(res, 403, { error: why });
         if (running() >= o.jobs.max) return send(res, 429, { error: `busy: ${running()} of ${o.jobs.max} jobs running` });
-        const j = startJob(b.repo, b.cmd, b.timeoutSec);
+        const lease = await beginWork(home, withFleetLimit(localPolicy(cfg, home), b.dailyActiveMinutes));
+        if (lease.denied) return send(res, 503, { error: lease.denied.reason });
+        // Another request may have acquired a job slot during the ledger write.
+        if (running() >= o.jobs.max || readPause(home)) {
+          await lease.end();
+          return send(res, 429, { error: 'worker busy or paused' });
+        }
+        const j = startJob(b.repo, b.cmd, b.timeoutSec, lease);
         log(`job ${j.id}: ${b.cmd}`);
         return send(res, 200, { id: j.id });
       }
@@ -331,6 +349,7 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(o.port, o.host, resolve); });
   log(`lc worker "${o.name}" listening on ${o.host}:${server.address().port} (model: ${o.model ? 'on demand' : 'off'}, jobs: ${o.jobs.enabled ? `up to ${o.jobs.max}` : 'off'}, workspaces ${wsRoot})`);
   writeAct();
+  await deps.ensureWatcher?.(cfg);
 
   // ----- timers: activity heartbeat, pause enforcement, auto-pause, finished-job cleanup -----
   const heart = setInterval(() => { writeAct(); enforce().catch(() => {}); for (const [id, j] of jobs) if (j.done && Date.now() - j.endedAt > 3600e3) jobs.delete(id); }, 3000);
@@ -354,7 +373,7 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
       if (g && hits >= o.autoPause.samples) { setPause(home, { mode: 'game', reason: `game: ${g.name}`, pid: g.pid, auto: true }); hits = 0; }
     }, o.autoPause.pollSec * 1000);
   }
-  const shutdown = () => { clearInterval(heart); if (apTimer) clearInterval(apTimer); server.close(); try { if (+fs.readFileSync(pidF, 'utf8') === process.pid) fs.rmSync(pidF, { force: true }); } catch {} try { fs.rmSync(fleet.workerStateFile(home), { force: true }); } catch {} };
+  const shutdown = () => { hostSamples.stop(); clearInterval(heart); if (apTimer) clearInterval(apTimer); server.close(); try { if (+fs.readFileSync(pidF, 'utf8') === process.pid) fs.rmSync(pidF, { force: true }); } catch {} try { fs.rmSync(fleet.workerStateFile(home), { force: true }); } catch {} };
   process.on('SIGINT', () => { shutdown(); process.exit(0); });
   process.on('SIGTERM', () => { shutdown(); process.exit(0); });
   return { server, shutdown, port: server.address().port, jobs };

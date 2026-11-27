@@ -103,10 +103,11 @@ test('episodeAccuracy behavior (real v1 episode shape)', () => {
     ep({ candidates: [{ n: 1, picked: true, rounds: 2 }] }),       // needed a fix round
     ep({ haiku: { called: true, verdict: 'PASS' } }),              // cloud verifier involved
     ep({ judge: { patch: 'x' } }),                                 // judge patched
+    ep({ judge: { patched: true } }),                              // field written by the v4 producer
     ep({ outcome: 'ESCALATE' }),                                   // failed
     ep({ candidates: [{ n: 1, picked: false, rounds: 2 }, { n: 2, picked: true, rounds: 1 }] }), // second candidate, first round
   ];
-  assert.deepStrictEqual(episodeAccuracy(eps), { tasks: 6, firstPass: 2, accuracy: 2 / 6 });
+  assert.deepStrictEqual(episodeAccuracy(eps), { tasks: 7, firstPass: 2, accuracy: 2 / 7 });
   assert.deepStrictEqual(episodeAccuracy([]), { tasks: 0, firstPass: 0, accuracy: null });
 });
 

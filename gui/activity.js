@@ -1,0 +1,95 @@
+// Activity reads saved observations. Mounting this panel only issues GET requests.
+(function () {
+  'use strict';
+  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  const fmt = (n, unit = '') => Number.isFinite(n) ? number.format(n) + unit : 'Unavailable';
+  const when = time => time && Number.isFinite(new Date(time).getTime()) ? new Date(time).toLocaleString() : 'Unknown';
+  function metric(el, label, value, detail) {
+    return el('div', { class: 'activity-metric' }, el('dt', {}, label), el('dd', {}, value),
+      detail && el('dd', { class: 'activity-detail' }, detail));
+  }
+  function draw(el, data) {
+    const metrics = (...items) => el('dl', { class: 'activity-grid' }, ...items);
+    const section = (title, ...items) => el('section', { class: 'activity-section' }, el('h3', {}, title), ...items);
+    const sensor = (label, key, unit, samples = data) => {
+      const stat = samples.averages[key];
+      return metric(el, label, fmt(stat.mean, unit), stat.count + (stat.count === 1 ? ' sample' : ' samples'));
+    };
+    const quality = data.quality;
+    const rows = data.tickets.map(t => el('tr', {},
+      el('td', {}, t.agent || 'Unassigned'), el('td', {}, t.project), el('td', {}, t.task),
+      el('td', {}, t.state), el('td', {}, when(t.since))));
+    const shelf = (label, r) => metric(el, label, r ? fmt(r.count) : 'Unavailable',
+      r && (r.active + ' active · ' + r.refined + ' refined · ' + r.revisions + ' revisions'));
+    const notes = data.reviews?.map(r => el('li', {}, el('small', {}, when(r.at) + ' · ' + r.kind), el('p', {}, r.text)));
+    return [
+      el('div', { class: 'activity-heading' }, el('h2', {}, 'Activity'), el('small', {}, 'Updated ' + when(data.at))),
+      data.availability && el('p', { class: 'activity-muted' }, 'This PC · ' +
+        (data.availability.hours || 'All day') + ' · ' + (data.availability.reason || 'Accepting work') +
+        ' · ' + fmt(Number.isFinite(data.availability.usedMs) ? data.availability.usedMs / 60000 : null) +
+        (data.availability.limit ? ' / ' + data.availability.limit : '') + ' active min today'),
+      data.hold && el('p', { class: 'banner' }, 'Admission paused · ' + data.hold),
+      metrics(metric(el, 'Coordinator slots occupied', fmt(data.running) + ' / ' + fmt(data.capacity)),
+        metric(el, 'Tasks queued', fmt(data.queued)),
+        data.worker && metric(el, 'This PC as fleet worker', data.worker.running ? data.worker.inflight + ' model · ' + data.worker.jobs + ' CPU' : 'Stopped'),
+        metric(el, 'Recent decode speed', fmt(data.generation.tps, ' tok/s'), 'Last logged evaluations · log updated ' + when(data.generation.logAt))),
+      section('Host resources', el('p', { class: 'activity-muted' }, 'Five-minute averages · sampled every 5 seconds since ' + when(data.sampledSince)),
+        metrics(sensor('CPU utilization', 'cpuPct', '%'), sensor('RAM used', 'ramGiB', ' GiB'),
+          sensor('Busiest GPU utilization', 'gpuPct', '%'), sensor('Total VRAM used', 'vramGiB', ' GiB'))),
+      data.machines?.length > 0 && section('Fleet resources', ...data.machines.map(m =>
+        el('div', {}, el('h4', {}, m.name), m.samples ? [
+          el('small', {}, 'Five-second samples · reported ' + when(m.samples.at)),
+          metrics(sensor('CPU', 'cpuPct', '%', m.samples), sensor('RAM', 'ramGiB', ' GiB', m.samples),
+            sensor('Busiest GPU', 'gpuPct', '%', m.samples), sensor('Total VRAM', 'vramGiB', ' GiB', m.samples)),
+        ] : el('p', {}, m.status)))),
+      section('Worker queue', rows.length ? el('div', { class: 'activity-table' }, el('table', {},
+        el('thead', {}, el('tr', {}, ['Lead', 'Project', 'Task', 'State', 'Since'].map(t => el('th', { scope: 'col' }, t)))),
+        el('tbody', {}, rows))) : el('p', {}, 'No workers are running or queued.'),
+        data.running + data.queued > rows.length && el('small', {}, 'Showing the first ' + rows.length + ' tickets.')),
+      section('Local edit outcomes · ' + data.project,
+        el('p', { class: 'activity-muted' }, 'Latest ' + quality.observed + ' task results from observed waves · updated ' + when(data.detailsAt)),
+        metrics(metric(el, 'Accepted unchanged (v5)', quality.reviewed ? fmt(100 * quality.acceptedUnchanged / quality.reviewed, '%') : 'No reviews',
+          quality.acceptedUnchanged + ' of ' + quality.reviewed + ' recorded checker verdicts'), metric(el, 'Applied', fmt(quality.applied)), metric(el, 'Checker repaired (v5)', fmt(quality.checkerFixed)),
+          metric(el, 'Escalated', fmt(quality.escalated)), metric(el, 'No change needed', fmt(quality.noOp))),
+        quality.unreadable > 0 && el('small', {}, quality.unreadable + ' unreadable or oversized results excluded.')),
+      section('Rule library', metrics(shelf('Project rules', data.projectRules), shelf('Shared rules', data.globalRules))),
+      section('Recent review suggestions', notes?.length ? el('ul', { class: 'activity-notes' }, notes) :
+        el('p', {}, notes ? 'No suggestions recorded by the periodic reviewer yet.' : 'Review records unavailable.')),
+      data.alerts.length > 0 && section('Open monitor alerts', el('ul', {}, data.alerts.map(a => el('li', {}, a.severity + ' · ' + a.title)))),
+    ].filter(Boolean);
+  }
+  function mount(container, { api, el, updateServer }) {
+    let live = true, busy = false, timer, last;
+    const status = el('p', { role: 'status' }, 'Reading activity…');
+    const body = el('div', { class: 'activity-panel' });
+    container.append(status, body);
+    async function refresh() {
+      clearTimeout(timer);
+      if (!live || document.hidden || busy) return;
+      busy = true;
+      try {
+        const data = await api('GET', '/api/activity');
+        if (!live || document.hidden) return;
+        if (typeof data.serverUp === 'boolean') updateServer?.(data.serverUp);
+        if (data.at !== last) body.replaceChildren(...draw(el, data));
+        last = data.at;
+        status.textContent = '';
+        status.hidden = true;
+      } catch (err) {
+        if (!live) return;
+        status.hidden = false;
+        status.textContent = 'Activity unavailable. ' + err.message + (last ? ' · Last update ' + when(last) : '');
+      } finally {
+        busy = false;
+        if (live && !document.hidden) timer = setTimeout(refresh, 15000);
+      }
+    }
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
+    return { unmount() {
+      live = false; clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    } };
+  }
+  window.LCActivity = { mount };
+})();

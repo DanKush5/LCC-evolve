@@ -6,12 +6,26 @@ Server: `bin/gui.mjs` (`export async function main(argv)` -> exit code; also `ex
 - Listens on 127.0.0.1, random port (`--port N` optional). Random token (crypto.randomBytes(16) hex). Prints `lc gui: http://127.0.0.1:<port>/?t=<token>`; opens default browser (`start "" <url>` via cmd on win32) unless `--no-open`.
 - Every `/api/*` request needs header `x-lc-token: <token>` (or `?t=<token>`); else 401 `{error:"token required"}`. Requests whose Host header is not `127.0.0.1:<port>` or `localhost:<port>` get 403 (DNS rebinding).
 - Static: `GET /` -> gui/index.html; `/app.js`, `/style.css` etc from gui/ only. Path traversal (`..`, encoded, backslash, absolute) -> 404. No directory listing. Only files directly inside gui/ (and subfolders) with extensions html js css svg png json. API.md is not served.
-- Auto-exit (server closed, process exit 0) after 30 min with no request.
+- The GUI stays in its foreground CLI process until interrupted. Closing the browser stops Activity polling. Reopen the printed local URL to reconnect.
 - All JSON; errors `{error, errors?:[{key,msg}]}`.
 
 ## Schema (`config/schema.json`)
 `{ "groups": [ordered group names], "keys": { "<dotted key>": { group, label, help, type, min?, max?, step?, options?, unit?, tunable?, advanced?, autoFallback? } } }`
 type: int | number | bool | string | enum | path | list | map. A key whose default is `"auto"` also accepts the string "auto" (put `autoFallback` text). `agents.architect|lead|checker` are separate entries (null default = profile decides). `roles` and `server.env` are ONE entry each (type map, advanced). Meta keys `profile` (type enum, options = profile names) and `locked` (type list, advanced) are included.
+
+## Activity
+
+`GET /api/activity` returns a shared snapshot. A visible Activity tab requests it every 15 seconds. Concurrent viewers share each sample. Each observed PC samples CPU and RAM every five seconds. A single streaming NVIDIA counter process per sampler supplies GPU and VRAM at the same cadence, with a five-minute retry after a driver or command failure. The last five minutes of available observations are held in memory. CPU needs two consecutive samples. A sampler stops after 90 seconds without a request. Missing sensors have a null mean and a zero sample count.
+
+| Fields | Coverage |
+|---|---|
+| `at, sampledSince, sampleCount, windowMs, averages` | This host, last five minutes of observations. CPU percentage, used RAM in GiB, busiest NVIDIA GPU percentage and total reported VRAM used in GiB. Each average gives its own count. |
+| `running, queued, capacity, tickets, hold, availability, worker` | Coordinator counts and up to twelve ticket summaries. Worker mode also reports requests and CPU jobs served by this PC. Availability includes phase, daily usage and configured limit. |
+| `machines` | Fleet summaries refreshed once per minute via each configured worker’s authenticated `GET /telemetry`. Each response includes that PC’s own timestamp, rolling averages and per-sensor sample counts. Unreachable and older workers show a status. |
+| `generation` | Mean decode tok/s of up to five recent logged completions on this host and the server log modification time. An idle server can retain an older reading. |
+| `project, detailsAt, quality, projectRules, globalRules, reviews, alerts` | Refreshed at most once per minute. Up to 100 results from twelve observed wave directories under the launch project's .lc. Unchanged acceptance uses recorded v5 checker-group verdicts as its denominator. Rule counts include current entries, refined entries and total revisions. Suggestions reuse the existing reviewer. |
+
+The browser requests no wake lock. Resource polling takes no worker slot or active minute and does not reset the watcher’s input-idle clock. A GUI started after a wave leaves the queue may never observe that wave. The outcome counts describe the visible sample.
 
 ## Endpoints
 - `GET /api/config` -> `{ effective: {dotted: value} (leaves of resolveConfig(), incl. profile), defaults: {dotted: value}, sources: {dotted: "default|model|profile|calibration|user|auto-fallback"}, locked: [keys], user: <raw user.json>, calibrationStatus, schema, hw (cached hardware or null), profiles: [{name,label}], firstRun: bool (true when user.json has no calibration and calibrationStatus is none), serverUp: bool, calibrateAvailable: bool }`

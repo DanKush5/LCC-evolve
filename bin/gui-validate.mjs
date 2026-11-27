@@ -1,4 +1,5 @@
 // bin/gui-validate.mjs
+import { validHours } from './availability.mjs';
 import { isFleetKey, validateFleetUser } from './gui-fleet.mjs';
 import { paths, readJson, readUser, leaves, getKey, setKey, delKey, validateUser, loadSchema } from './config.mjs';
 
@@ -121,6 +122,9 @@ export function applyUserChanges(home, body = {}) {
     }
   }
 
+  const hours = candidate.power?.serviceHours ?? defaults.power?.serviceHours ?? '';
+  const drain = candidate.power?.drainMinutes ?? defaults.power?.drainMinutes ?? 10;
+  if (!validHours(hours, drain)) errs.push({ key: 'power.serviceHours', msg: 'use HH:MM-HH:MM longer than the drain interval, or leave empty for all day' });
   for (const e of validateUser(candidate, home)) errs.push(e);
   for (const e of validateFleetUser(candidate)) errs.push(e);
 

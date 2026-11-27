@@ -16,7 +16,7 @@ test('everything idle -> sleep; nothing held awake', () => {
 
 test('each kind of activity blocks sleep', () => {
   for (const [over, re] of [
-    [{ tasks: 2 }, /lc task/], [{ lastChatAt: now - 5 * M }, /Claude chat/], [{ claudeShells: 1 }, /shell/],
+    [{ tasks: 2 }, /lc task/], [{ lastTaskAt: now - 20 * M }, /LC work active/], [{ lastChatAt: now - 5 * M }, /Claude chat/], [{ claudeShells: 1 }, /shell/],
     [{ lastCpuBusyAt: now - 3 * M }, /CPU/], [{ userIdleMin: 2 }, /user input/], [{ vmsRunning: 1 }, /VM/],
     [{ vmsRunning: null }, /VMs not checked/],
   ]) {

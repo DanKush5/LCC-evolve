@@ -118,3 +118,11 @@ test('taskStatsFromResults since filter excludes results older than sinceMs', {
   ];
   assert.equal(mp.taskStatsFromResults(results, now - 300000).total, 1);
 });
+
+test('decode speed accepts slot prefixes and excludes prompt processing', () => {
+  const lines = [
+    'slot print_timing: id 0 | task 12 | prompt eval time = 20 ms (200 tokens per second)',
+    'slot print_timing: id 0 | task 12 |        eval time = 40 ms (25.0 tokens per second)',
+  ];
+  assert.equal(mp.decodeTpsFromLog(lines.join('\n')), 25);
+});

@@ -158,7 +158,7 @@ export async function acquireSlot(home, opts, info, onWait) {
       let me = q.entries.find(e => e.id === id);
       if (!me) { q.seq = (q.seq || 0) + 1; me = { id, pid: process.pid, state: 'queued', seq: q.seq, enq: now(), ...info }; q.entries.push(me); }
       me.seen = now();
-      const hold = readDrain(home);
+      const hold = readDrain(home) || opts.admissionHold?.();
       if (!hold && grantable(q.entries, opts.cap, opts.share, opts.admit).includes(id)) {
         const e = q.entries.find(x => x.id === id);
         e.state = 'running'; e.started = now();

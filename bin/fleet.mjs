@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { DEFAULT_HOURS, localPolicy, savedSettings, serviceStatus, serviceWindow, withWork } from './availability.mjs';
 import dgram from 'node:dgram';
 import { spawnSync } from 'node:child_process';
 
@@ -33,9 +34,12 @@ export const DEFAULT_PORT = 8090;
 
 export function fleetOpts(cfg) {
   const f = cfg?.fleet || {};
+  // Long-running routers pick up machine availability edits from the GUI.
+  const machines = cfg?.home && !process.env.LC_CFG ? savedSettings(cfg.home).fleet?.machines ?? f.machines : f.machines;
   return { ...FLEET_DEFAULTS, ...f, wake: { ...FLEET_DEFAULTS.wake, ...(f.wake || {}) }, jobs: { ...FLEET_DEFAULTS.jobs, ...(f.jobs || {}) },
-    local: { ...(f.local || {}) }, machines: Array.isArray(f.machines) ? f.machines.filter(m => m && m.name && m.host && m.enabled !== false) : [] };
+    local: { ...(f.local || {}) }, machines: Array.isArray(machines) ? machines.filter(m => m && m.name && m.host && m.enabled !== false) : [] };
 }
+export const machineHours = (m, cfg) => m?.serviceHours ?? (cfg.power?.serviceHours != null ? DEFAULT_HOURS : '');
 export const enabled = cfg => !!cfg?.fleet?.enabled;
 export function readKey(home, cfg) {
   const kf = path.resolve(home, (cfg?.fleet?.keyFile) || (cfg?.worker?.keyFile) || FLEET_DEFAULTS.keyFile);
@@ -48,18 +52,18 @@ export function ensureKey(home, cfg) {
   fs.writeFileSync(kf, crypto.randomBytes(32).toString('hex'));
   return { file: kf, created: true };
 }
-const machineUrl = m => `http://${m.host}:${m.port || DEFAULT_PORT}`;
+export const machineUrl = m => `http://${m.host}:${m.port || DEFAULT_PORT}`;
 
 // Model backends: the local llama-server (useLocal) plus every machine whose `model` is not false.
 export function modelBackends(cfg, home) {
   const o = fleetOpts(cfg), key = readKey(home, cfg), out = [];
   if (o.useLocal) out.push({ name: 'local', local: true, url: cfg.baseUrl, key: cfg.apiKey,
     tasks: o.local.tasks ?? cfg.coordination?.maxActiveTasks ?? 8, ctx: o.local.ctx ?? cfg.server?.ctx ?? 0,
-    maxTaskCtx: o.local.maxTaskCtx, vision: o.local.vision ?? !!cfg.server?.vision, weight: o.local.weight ?? 1 });
+    availability: serviceStatus(home, localPolicy(cfg, home)), maxTaskCtx: o.local.maxTaskCtx, vision: o.local.vision ?? !!cfg.server?.vision, weight: o.local.weight ?? 1 });
   for (const m of o.machines) {
     if (m.model === false) continue;
     const mm = m.model || {};
-    out.push({ name: m.name, url: machineUrl(m), key, tasks: mm.tasks, ctx: mm.ctx, maxTaskCtx: mm.maxTaskCtx, vision: mm.vision, weight: mm.weight ?? 1, mac: m.mac });
+    out.push({ name: m.name, url: machineUrl(m), key, tasks: mm.tasks, ctx: mm.ctx, maxTaskCtx: mm.maxTaskCtx, vision: mm.vision, weight: mm.weight ?? 1, mac: m.mac, hours: machineHours(m, cfg), drainMinutes: m.drainMinutes, dailyActiveMinutes: m.dailyActiveMinutes });
   }
   return out;
 }
@@ -82,11 +86,11 @@ function patchState(home, fn) { const s = readState(home); fn(s); writeState(hom
 const flog = (home, msg) => { try { fs.mkdirSync(path.join(home, 'logs'), { recursive: true }); fs.appendFileSync(path.join(home, 'logs', 'fleet.log'), `${new Date().toISOString()} ${msg}\n`); } catch {} };
 
 // ---------- HTTP helpers ----------
-export function request(url, { method = 'GET', key, body, timeoutMs = 10000, background = false } = {}) {
+export function request(url, { method = 'GET', key, body, timeoutMs = 10000, background = false, signal } = {}) {
   const u = new URL(url);
   const data = body === undefined ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: {
+    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, signal, headers: {
       ...(data ? { 'content-type': 'application/json', 'content-length': data.length } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}) } }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
@@ -116,7 +120,7 @@ async function probeOne(b, background) {
     if (r.status === 401) return { up: false, err: 'worker rejected the fleet key (secrets/fleet-key.txt must be the same file on every PC)', at: t };
     if (r.status !== 200 || !r.json) return { up: false, err: `HTTP ${r.status}`, at: t };
     const j = r.json;
-    return { up: true, paused: j.paused || null, model: j.model || null, jobs: j.jobs || null, name: j.name, at: t };
+    return { up: true, paused: j.paused || null, availability: j.availability || null, model: j.model || null, jobs: j.jobs || null, name: j.name, at: t };
   } catch (e) { return { up: false, err: String(e?.code || e?.message || e).slice(0, 120), at: t }; }
 }
 // Probe every model backend and job machine (deduplicated by name) and store the result.
@@ -130,6 +134,8 @@ export async function probe(cfg, home, { background = false } = {}) {
     s.at = Date.now();
     for (const [n, r] of res) {
       const was = s.m[n]?.up;
+      // Keep a sleeping worker's last reported reopening time until it answers again.
+      if (!r.up && s.m[n]?.availability) r.availability = s.m[n].availability;
       s.m[n] = r;
       if (was !== undefined && was !== r.up) flog(home, `${n} is now ${r.up ? 'UP' : 'DOWN'}${r.err ? ` (${r.err})` : ''}`);
     }
@@ -151,13 +157,19 @@ export async function fresh(cfg, home, { force = false, background = false } = {
 export function ensureProber(cfg, home, queueInfo) {
   if (prober || !enabled(cfg)) return;
   const o = fleetOpts(cfg);
-  let queuedSince = 0;
+  let queuedSince = 0, startingLocal = false, localAttemptAt = 0;
   const tick = async () => {
     try {
       const s = await fresh(cfg, home, { background: true });
       const q = queueInfo ? queueInfo() : { queued: 0 };
       if (q.queued > 0) { if (!queuedSince) queuedSince = Date.now(); } else queuedSince = 0;
       const cap = capacityFrom(cfg, home, s);
+      if (q.queued && !cap && o.useLocal && q.startLocal && !startingLocal && !s.m?.local?.up &&
+          Date.now() - localAttemptAt > 60000 && serviceStatus(home, localPolicy(cfg, home)).phase === 'open') {
+        startingLocal = true;
+        localAttemptAt = Date.now();
+        try { await q.startLocal(); } finally { startingLocal = false; }
+      }
       if (q.queued > 0 && (cap === 0 || Date.now() - queuedSince > o.wake.queuedSec * 1000)) await wakeAsleep(cfg, home, cap === 0 ? 'no model PC up and tasks are waiting' : `${q.queued} task(s) waiting over ${o.wake.queuedSec}s`);
     } catch {}
   };
@@ -167,9 +179,31 @@ export function ensureProber(cfg, home, queueInfo) {
 }
 
 // ---------- capacity and selection (pure parts exported for tests) ----------
+// A machine can impose a stricter local limit. Stored usage belongs to the
+// worker's own civil day, whose reset time it reports to the orchestrator.
+export function allModelWindowsClosed(cfg, home, s = readState(home), at = Date.now()) {
+  const backends = modelBackends(cfg, home);
+  return backends.length > 0 && backends.every(b => {
+    if (b.local) return b.availability.phase !== 'open';
+    const report = s.m?.[b.name]?.availability;
+    return serviceWindow(b.hours, at, b.drainMinutes).phase !== 'open' ||
+      (report?.retryAt > at) || remoteHold(b, report, at) === 'Fleet daily budget reached';
+  });
+}
+
+export function remoteHold(machine, report, at = Date.now()) {
+  const cap = machine.dailyActiveMinutes || 0;
+  if (!cap) return null;
+  if (!report?.metered || !Number.isFinite(report.usedMs) || !Number.isFinite(report.resetsAt))
+    return 'Worker has no active-minute meter';
+  if (at < report.resetsAt && report.usedMs >= cap * 60000) return 'Fleet daily budget reached';
+  return null;
+}
 export function usable(b, s, t = Date.now()) {
   const r = s.m?.[b.name];
   if (!r || !r.up || r.paused) return false;
+  if (serviceWindow(b.hours, t, b.drainMinutes).phase !== 'open' || (b.availability && b.availability.phase !== 'open')) return false;
+  if (remoteHold(b, r.availability, t) || (r.availability && r.availability.phase !== 'open')) return false;
   if (r.model && r.model.disabled) return false;
   return !((s.down?.[b.name] || 0) > t);
 }
@@ -212,7 +246,8 @@ const inflight = {};
 const sticky = new Map();
 // once(cfgForBackend) performs one POST (lc's postJsonOnce). Retries other backends on connection failures.
 export async function post(cfg, home, body, once, { slot = null, log = console.log } = {}) {
-  const o = fleetOpts(cfg), t0 = Date.now();
+  const o = fleetOpts(cfg);
+  let waitSince = Date.now();
   const msgs = JSON.stringify(body.messages || '');
   const est = Math.round(msgs.length / 3.2) + (+body.max_tokens || 0);
   const vision = msgs.includes('"image_url"');
@@ -222,7 +257,8 @@ export async function post(cfg, home, body, once, { slot = null, log = console.l
     const list = modelBackends(cfg, home);
     const b = pick(list, s, { est, vision, sticky: slot ? sticky.get(slot) : null, inflight });
     if (!b) {
-      if (Date.now() - t0 > o.waitMin * 60000) throw new Error(`FLEET-DOWN: no model PC could take this request for ${o.waitMin} min (${describe(cfg, home, readState(home))}). Check lc fleet status; wake or resume a worker.`);
+      if (allModelWindowsClosed(cfg, home, s)) waitSince = Date.now();
+      if (Date.now() - waitSince > o.waitMin * 60000) throw new Error(`FLEET-DOWN: no model PC could take this request for ${o.waitMin} min (${describe(cfg, home, readState(home))}). Check lc fleet status; wake or resume a worker.`);
       if (!told) { log(`  fleet: no model PC can take this request now (${describe(cfg, home, s)}${vision ? '; needs vision' : ''}${est > 30000 ? `; ~${Math.round(est / 1000)}k tokens` : ''}); waiting`); told = true; }
       await wakeAsleep(cfg, home, 'a request is waiting for a model PC');
       await new Promise(r => setTimeout(r, 10000));
@@ -232,7 +268,8 @@ export async function post(cfg, home, body, once, { slot = null, log = console.l
     inflight[b.name] = (inflight[b.name] || 0) + 1;
     if (slot) sticky.set(slot, b.name);
     try {
-      return await once({ ...cfg, baseUrl: b.url, apiKey: b.key });
+      const dispatch = () => once({ ...cfg, baseUrl: b.url, apiKey: b.key, fleetMinuteLimit: b.dailyActiveMinutes });
+      return b.local ? await withWork(home, localPolicy(cfg, home), dispatch) : await dispatch();
     } catch (e) {
       const msg = String(e?.code || '') + ' ' + String(e?.message || e);
       if (CTX_FULL.test(msg)) {
@@ -244,6 +281,7 @@ export async function post(cfg, home, body, once, { slot = null, log = console.l
         log(`  fleet: ${b.name} has no context room right now; sending the request to another PC`);
         continue;
       }
+      if (e.code === 'LC_UNAVAILABLE') continue;
       if (!TRANSIENT.test(msg) || ++tries > 50) throw e;
       patchState(home, s2 => { s2.down[b.name] = Date.now() + o.downSec * 1000; });
       flog(home, `request to ${b.name} failed (${msg.trim().slice(0, 100)}); re-sent elsewhere`);
@@ -300,6 +338,12 @@ export async function wakeAsleep(cfg, home, why, { names = null, manual = false,
   const s = readState(home), out = [];
   for (const m of o.machines) {
     if (!m.mac || (names && !names.includes(m.name))) continue;
+    const report = s.m?.[m.name]?.availability;
+    if (serviceWindow(machineHours(m, cfg), Date.now(), m.drainMinutes).phase !== 'open' || report?.retryAt > Date.now() ||
+        (report && remoteHold(m, report) === 'Fleet daily budget reached')) {
+      log(`fleet: ${m.name} is outside its admission window or active-minute budget`);
+      continue;
+    }
     if (!manual && (s.m?.[m.name]?.up || m.wake === false)) continue;
     if (!manual && Date.now() - (s.wake?.[m.name] || 0) < o.wake.minGapMin * 60000) continue;
     try { await sendWake(m.mac, { broadcast: m.broadcast || o.wake.broadcast, port: o.wake.port }); out.push(m.name); }
@@ -357,7 +401,8 @@ export async function syncTo(url, key, root, home, o = FLEET_DEFAULTS.jobs) {
   return { repo, files: Object.keys(files).length, sent, bytes, deleted: c.json.deleted || 0, skipped };
 }
 function chooseJobMachine(cfg, s, on) {
-  const ms = jobMachines(cfg).filter(m => !on || m.name === on);
+  const ms = jobMachines(cfg).filter(m => (!on || m.name === on) && serviceWindow(machineHours(m, cfg), Date.now(), m.drainMinutes).phase === 'open' &&
+    (!s.m?.[m.name]?.availability || s.m[m.name].availability.phase === 'open') && !remoteHold(m, s.m?.[m.name]?.availability));
   const free = m => { const j = s.m?.[m.name]?.jobs; return j ? (j.max || 1) - (j.running || 0) : 1; };
   return ms.filter(m => s.m?.[m.name]?.up && !s.m[m.name].paused).sort((a, b) => (free(b) > 0) - (free(a) > 0) || (b.jobs?.rank ?? 0) - (a.jobs?.rank ?? 0))[0] || null;
 }
@@ -383,14 +428,14 @@ export async function routeJob(cfg, home, command, { on = null, log = console.lo
     if (on || o.jobs.route === 'remote') throw new Error(`no job worker available (${describe(cfg, home, s)})`);
     return null;
   }
-  return { machine: m.name, url: machineUrl(m), key: readKey(home, cfg) };
+  return { machine: m.name, url: machineUrl(m), key: readKey(home, cfg), dailyActiveMinutes: m.dailyActiveMinutes };
 }
 // Sync, run, collect. Returns { code, out, machine, seconds, changed, sync, error? }.
 export async function runJob(cfg, home, target, { root, command, timeoutSec, pull = [], log = console.log } = {}) {
   const o = fleetOpts(cfg), t0 = Date.now();
   const sync = await syncTo(target.url, target.key, root, home, o.jobs);
   log(`fleet: ${target.machine}: synced ${sync.files} files (${sync.sent} sent, ${(sync.bytes / 1048576).toFixed(1)} MB${sync.deleted ? `, ${sync.deleted} removed` : ''}${sync.skipped.length ? `, ${sync.skipped.length} too big skipped` : ''}) in ${Math.round((Date.now() - t0) / 1000)}s`);
-  const st = await request(target.url + '/job', { method: 'POST', key: target.key, body: { repo: sync.repo, cmd: command, timeoutSec: timeoutSec || o.jobs.timeoutSec }, timeoutMs: 30000 });
+  const st = await request(target.url + '/job', { method: 'POST', key: target.key, body: { repo: sync.repo, cmd: command, dailyActiveMinutes: target.dailyActiveMinutes, timeoutSec: timeoutSec || o.jobs.timeoutSec }, timeoutMs: 30000 });
   if (st.status !== 200) throw new Error(`${target.machine} refused the job: ${st.json?.error || st.text.slice(0, 200)}`);
   const id = st.json.id;
   let out = '', from = 0, j = null, lost = 0;

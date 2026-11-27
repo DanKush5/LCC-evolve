@@ -5,7 +5,7 @@ each mechanically, then judge.
 
 1. **Product model** `.lc/qa/PRODUCT.md` (<= 3000 chars, every local task sees it; templates/PRODUCT.md). Must have
    the NEVER-rules (blocker oracles), where sensitive data may live, vocabulary/tone, targets, out of scope.
-   Cannot write the never-rules? Ask the owner: they are the most valuable lines of the job.
+   Include unresolved product boundaries in the initial scope questions to the owner.
 2. **Surface inventory** `.lc/qa/INVENTORY.md`: every screen, flow, entry point (routes, IPC, IOCTLs, services,
    installers, updates, configs, saves) and data store, built from code (`screen-inventory` card tasks per folder,
    `lc outline`, `lc ask`), with ids and a "changed since <ref>" mark (recency predicts bugs).
@@ -17,7 +17,7 @@ each mechanically, then judge.
    Charter = one local task: `C017 | S04 Market | phone 390x844 | goal + oracle | card | risk | section`.
 5. **Sections and depth**: group charters by shared tool/VM/mental model, one lead each (rolling pool of `lc capacity` leads,
    templates/LEAD-BRIEF.md). Depth per section: smoke, standard, or deep (deep only for top risk). No card fits a
-   charter -> the lead runs it on {{CHECKER}}; consider a new card (CARDS.md). Licence mode: commercial unless the owner
+   charter -> the lead returns the uncovered case to the manager for routing to {{CHECKER}}; consider a new card (CARDS.md). Licence mode: commercial unless the owner
    confirmed otherwise.
 
 Next: ref/RUNNING.md once leads are running.

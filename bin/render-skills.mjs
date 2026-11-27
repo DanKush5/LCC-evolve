@@ -12,9 +12,9 @@ import { resolveConfig, HOME, readJson } from './config.mjs';
 
 const KNOWN_HARNESS = new Set(['claude-code', 'codex']);
 
-const KNOWN_VARS = new Set(['LC_HOME', 'ARCHITECT', 'LEAD', 'CHECKER', 'HARNESS', 'LEAD_SPAWN']);
+const KNOWN_VARS = new Set(['LC_HOME', 'SKILL_ROOT', 'ARCHITECT', 'LEAD', 'CHECKER', 'HARNESS', 'LEAD_SPAWN']);
 
-function renderVars(harness, cfg) {
+function renderVars(harness, cfg, root) {
   const LC_HOME = cfg.home.replace(/\\/g, '/');
   const ARCHITECT = cfg.agents.architect ?? '';
   const LEAD = cfg.agents.lead ?? '';
@@ -23,7 +23,7 @@ function renderVars(harness, cfg) {
   const LEAD_SPAWN = harness === 'claude-code'
     ? `Agent tool with model: "${LEAD}"`
     : `ask Codex to spawn the \`lc-lead\` subagent with the brief file path (one subagent per lead; it runs on ${LEAD})`;
-  return { LC_HOME, ARCHITECT, LEAD, CHECKER, HARNESS, LEAD_SPAWN };
+  return { LC_HOME, SKILL_ROOT: root.split(path.sep).join('/'), ARCHITECT, LEAD, CHECKER, HARNESS, LEAD_SPAWN };
 }
 
 function renderText(text, vars, label) {
@@ -245,6 +245,11 @@ function agentSpecs(cfg, skillRoot) {
       instructions: `Read and follow ${leadMd}; your brief path is in the user message. Report back concisely when done.`
     },
     {
+      file: 'lc-architect.toml', name: 'lc-architect', model: cfg.agents.architect,
+      description: 'Architect for a bounded planning, escalation or final-review call from the main manager.',
+      instructions: `Follow ${skillRoot.split('\\').join('/')}/local-coder/ARCHITECT.md. Read only the named packet. Write the decision and its reason to the named job files. Return to the manager.`
+    },
+    {
       file: 'lc-checker.toml', name: 'lc-checker', model: cfg.agents.checker,
       description: 'lc checker: read-only reviewer that verifies a diff or result and reports findings.',
       instructions: 'You are a read-only reviewer. Do not modify files. Inspect the diff or files named in the user message, run only read-only checks, and report concrete findings (file, line, why) or "no issues".'
@@ -302,8 +307,9 @@ function instructionBlock(harness, vars) {
 
 The local worker model and its CLI \`lc\` live in \`{{LC_HOME}}\`. Use it for tedious/long coding work.
 
-## Three-tier mode
-- architect \`{{ARCHITECT}}\` -> section leads \`{{LEAD}}\` spawned via \`{{LEAD_SPAWN}}\` -> local model
+## Large jobs
+- Start the main session on \`{{LEAD}}\` and follow MANAGER.md. The manager spawns each section lead via {{LEAD_SPAWN}}.
+- Call a fresh \`{{ARCHITECT}}\` child for initial scope and design, decision triggers and final review under ref/ARCH-CALL.md.
 - checker model \`{{CHECKER}}\` is called by lc itself
 
 ## Multi-agent rule
@@ -319,7 +325,7 @@ The local worker model and its CLI \`lc\` live in \`{{LC_HOME}}\`. Use it for te
 - \`lc digest\`
 
 ## Skills
-- Point to \`{{LC_HOME}}/skill/local-coder/SKILL.md\`
+- Point to \`{{SKILL_ROOT}}/local-coder/SKILL.md\`
 - For Codex: skills dir is \`~/.agents/skills (custom agents: ~/.codex/agents)\`
 `;
   return renderText(block, vars, 'instructionBlock');
@@ -353,9 +359,8 @@ export async function main(argv) {
 
   const userHome = flags.home || process.env.USERPROFILE || process.env.HOME || os.homedir();
   if (cfg.harness && harness !== cfg.harness) console.warn(`warning: profile "${cfg.profile}" is for ${cfg.harness} but you render for ${harness}; agent models (${cfg.agents.lead}) may not exist there. Run: lc config profile <name> first.`);
-  const vars = renderVars(harness, cfg);
-
   const root = targetRoot(harness, userHome);
+  const vars = renderVars(harness, cfg, root);
   // skill templates live in the lc home (repo); --home only picks where the rendered skills go
   const lcHome = flags.lcHome || cfg.home;
   const names = skillDirs(lcHome);

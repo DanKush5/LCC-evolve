@@ -23,7 +23,7 @@ export const IMPROVE_DEFAULTS = {
     'bin/lockdown*', 'skill/redteam/SCOPE.md', 'test/improve*.mjs', 'install.ps1', 'setup.ps1', '**/*lockdown*', '**/*secret*'],
 };
 export const improveCfg = cfg => ({ ...IMPROVE_DEFAULTS, ...((cfg && cfg.improve) || {}) });
-const CORE_FILES = new Set(['skill/local-coder/LEAD.md', 'skill/local-coder/ARCHITECT.md', 'skill/local-coder/SKILL.md']);
+const CORE_FILES = new Set(['skill/local-coder/LEAD.md', 'skill/local-coder/ARCHITECT.md', 'skill/local-coder/MANAGER.md', 'skill/local-coder/SKILL.md']);
 
 // ---------- small utils ----------
 const dir = home => L.improveDir(home);
@@ -72,7 +72,7 @@ export function episodeAccuracy(episodes) {
     if (!ep || !Array.isArray(ep.candidates) || !ep.outcome) continue;
     tasks++;
     const picked = ep.candidates.find(c => c && c.picked) || ep.candidates[0];
-    if (ep.outcome === 'PASS' && picked && (picked.rounds ?? 1) <= 1 && !ep.haiku?.called && !ep.judge?.patch) firstPass++;
+    if (ep.outcome === 'PASS' && picked && (picked.rounds ?? 1) <= 1 && !ep.haiku?.called && !ep.judge?.patched && !ep.judge?.patch) firstPass++;
   }
   return { tasks, firstPass, accuracy: tasks > 0 ? firstPass / tasks : null };
 }

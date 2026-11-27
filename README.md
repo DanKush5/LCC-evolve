@@ -26,7 +26,7 @@ lc health
 
 ## Configure
 
-- `lc gui` — Open local browser settings and calibration interface
+- `lc gui` — Open local Activity dashboard, settings and calibration
 - `lc calibrate [--quick]` — Tune server settings (quick uses seconds from formulas; full sweep takes 10–20 min)
 - `lc config` — View/edit settings
 - `lc capacity` — See how many leads/waves/tasks this machine supports
@@ -44,13 +44,11 @@ lc claim <file> --agent NAME
 lc board
 ```
 
-## Three-Tier Mode for Large Jobs
+## Large jobs
 
-1. **Architect** (big model) — Plans and verifies changes
-2. **Section leads** (mid model, runs `lc`) — Manage sections and claims
-3. **Local model** (types code) — Writes the actual changes
+Start the main session on the lead model (Sonnet in Claude Code). The manager owns the job, dispatches section leads and verifies deliveries. A fresh architect handles scope and design, consequential decisions and final review. Leads delegate well-specified work to the local model. The former architect-led workflow is available by explicit request. [Manager rulebook](skill/local-coder/MANAGER.md)
 
-The skills folder (rendered by setup) holds the rulebooks. One line each on `skill/local-coder` for LEAD.md, ARCHITECT.md, qa, redteam, and test-vms.
+Run `lc gui` from the project root for the persistent local Activity dashboard. It stays open until Ctrl+C. Activity samples every five seconds and fetches fleet summaries once a minute. Hidden tabs stop polling and unused samplers expire after 90 seconds. A visible dashboard permits normal Windows idle sleep. In **Power & idle**, daily service defaults to 08:00–23:00 with a ten-minute drain and unlimited active minutes. Fleet routing controls are on the **Fleet** page. [Dashboard metrics](gui/API.md) · [Validation handoff](docs/manager-tier-handoff.md)
 
 ## Self-Improvement
 

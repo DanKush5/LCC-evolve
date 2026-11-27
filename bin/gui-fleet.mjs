@@ -11,6 +11,8 @@ const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const MAC_RE = /^[0-9a-f]{2}([:-]?[0-9a-f]{2}){5}$/i;
 const QUIET_RE = /^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/;
 
+import { DEFAULT_HOURS, validHours, serviceWindow, serviceStatus, localPolicy } from './availability.mjs';
+
 export const isFleetKey = k => k === 'fleet' || k === 'worker' || k.startsWith('fleet.') || k.startsWith('worker.');
 
 // ---------- validation ----------
@@ -54,6 +56,8 @@ export function validateFleet(f) {
         }
         if (typeof m.host !== 'string' || !m.host.trim()) bad(p + 'host', 'host must not be empty; enter the LAN address of the PC, for example 192.168.1.20');
         else if (/[\s/]/.test(m.host)) bad(p + 'host', 'host must be only a name or address (no spaces, no http://, no path)');
+        if (!validHours(m.serviceHours ?? DEFAULT_HOURS, m.drainMinutes ?? 10)) bad(p + 'serviceHours', 'use HH:MM-HH:MM longer than the drain interval, or an empty string for all day');
+        if (m.dailyActiveMinutes !== undefined && !(Number.isInteger(m.dailyActiveMinutes) && m.dailyActiveMinutes >= 0 && m.dailyActiveMinutes <= 1440)) bad(p + 'dailyActiveMinutes', 'use 0 for unlimited or 1–1440 active minutes');
         port(m, 'port', p);
         if (m.mac !== undefined && m.mac !== '' && !(typeof m.mac === 'string' && MAC_RE.test(m.mac.trim()))) bad(p + 'mac', `mac "${m.mac}" is not a MAC address; use 12 hex digits such as AA:BB:CC:DD:EE:FF (: or - are optional), or leave empty to disable wake`);
         str(m, 'broadcast', p); bool(m, 'wake', p);
@@ -165,11 +169,14 @@ export async function fleetInfo(home) {
   const names = [...new Set([...back.map(b => b.name), ...fleet.jobMachines(cfg).map(m => m.name)])];
   out.status = names.map(n => {
     const r = s.m?.[n] || {}, b = back.find(x => x.name === n), m = o.machines.find(x => x.name === n);
-    return { name: n, local: n === 'local', up: !!r.up,
+    const a = n === 'local' ? serviceStatus(home, localPolicy(cfg, home)) : r.availability;
+    const window = serviceWindow(fleet.machineHours(m, cfg), Date.now(), m?.drainMinutes);
+    const reason = n !== 'local' && window.reason || (a?.retryAt && a.retryAt < Date.now() && !r.up ? null : a?.reason) || (m && fleet.remoteHold(m, a));
+    return { name: n, availability: a, admissionReason: reason || null, local: n === 'local', up: !!r.up,
       paused: r.paused ? { mode: r.paused.mode, reason: r.paused.reason || '', auto: !!r.paused.auto } : null,
       model: !b ? null : r.model ? { disabled: !!r.model.disabled, loaded: !!r.model.up, starting: !!r.model.starting, slots: r.model.slots ?? b.tasks ?? null, busy: r.model.busy || 0, vision: !!(r.model.vision || b.vision) } : { unknown: true },
       jobs: m && m.jobs !== false && r.jobs ? { enabled: r.jobs.enabled !== false, running: r.jobs.running || 0, max: r.jobs.max ?? null, cpu: String(r.jobs.cpu || '').trim().slice(0, 40) } : null,
-      canWake: !!m?.mac, lastWake: s.wake?.[n] || null, error: r.up ? '' : (r.err || '') };
+      canWake: !!m?.mac && !window.reason && !(a?.retryAt > Date.now()) && !(m && a && fleet.remoteHold(m, a) === 'Fleet daily budget reached'), lastWake: s.wake?.[n] || null, error: r.up ? '' : (r.err || '') };
   });
   return out;
 }

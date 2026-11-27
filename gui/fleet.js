@@ -47,7 +47,7 @@
       const input = el('input', { class: 'field-input', type: num ? 'number' : type, value: obj[key] === undefined || obj[key] === null ? '' : obj[key], placeholder,
         onchange: e => {
           const t = e.target.value.trim();
-          if (t === '') delete obj[key]; else obj[key] = num ? Number(t) : t;
+          if (t === '' && key === 'serviceHours') obj[key] = ''; else if (t === '') delete obj[key]; else obj[key] = num ? Number(t) : t;
         } });
       return el('label', { class: 'fleet-field' }, el('span', { class: 'field-label' }, label), input, help && el('small', { class: 'field-help' }, help), errFor(errKey));
     }
@@ -74,6 +74,8 @@
       const rows = info.status.map(r => el('li', { class: 'fleet-row' },
         el('strong', {}, r.name), ' ' + statusText(r) + '; ' + modelText(r) +
         (r.jobs ? '; jobs ' + (r.jobs.enabled ? r.jobs.running + '/' + r.jobs.max : 'off') + (r.jobs.cpu ? ' (' + r.jobs.cpu + ')' : '') : '') +
+        (r.admissionReason ? ' · ' + r.admissionReason : '') +
+        (Number.isFinite(r.availability?.usedMs) ? ' · ' + Math.floor(r.availability.usedMs / 60000) + ' active min today' : '') +
         (r.lastWake ? '; last wake ' + Math.round((Date.now() - r.lastWake) / 60000) + ' min ago' : '') + ' ',
         r.canWake && !r.up ? el('button', { class: 'button', onclick: () => act('/api/fleet/wake', { name: r.name }, 'Wake sent') }, 'Wake') : null));
       return el('div', {}, el('div', {}, 'Model capacity now: ' + info.capacity + ' task(s)' + (info.quietHours ? '; no automatic wake ' + info.quietHours : '')), el('ul', { class: 'fleet-list' }, rows));
@@ -137,7 +139,11 @@
           hasModel ? check('Vision', () => mdl().vision, v => { if (v) mdl().vision = true; else delete mdl().vision; }) : null),
         el('div', { class: 'fleet-grid' },
           check('Run npm/node jobs there', () => hasJobs, v => { if (v) { if (m.jobs === false) delete m.jobs; } else m.jobs = false; draw(); }),
-          hasJobs ? field('Job rank (lower = preferred)', jb(), 'rank', { num: true, errKey: p + 'jobs.rank' }) : null),
+          hasJobs ? field('Job rank (higher = preferred)', jb(), 'rank', { num: true, errKey: p + 'jobs.rank' }) : null),
+        el('div', { class: 'fleet-grid' },
+          field('Wake and dispatch hours', m, 'serviceHours', { placeholder: m.serviceHours === '' ? 'All day' : '08:00-23:00', errKey: p + 'serviceHours', help: 'Orchestrator clock. Clear a saved range for all day.' }),
+          field('Drain before cutoff (min)', m, 'drainMinutes', { num: true, placeholder: '10', errKey: p + 'drainMinutes' }),
+          field('Daily active-minute budget', m, 'dailyActiveMinutes', { num: true, placeholder: '0', errKey: p + 'dailyActiveMinutes', help: '0 means unlimited. Uses active time reported by this worker.' })),
         el('button', { class: 'button', onclick: () => { fleet.machines.splice(i, 1); draw(); } }, 'Remove machine'));
     }
 
@@ -201,7 +207,7 @@
     load();
     draw();
     refresh();
-    timer = setInterval(() => { if (!dead) refresh(); }, 10000);
+    timer = setInterval(() => { if (!dead && !document.hidden) refresh(); }, 10000);
     return { unmount() { dead = true; if (timer) clearInterval(timer); timer = null; } };
   }
 
