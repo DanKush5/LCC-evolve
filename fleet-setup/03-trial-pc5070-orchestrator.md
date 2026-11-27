@@ -38,7 +38,7 @@ If pc6600 is `DOWN`, see `07-daily-use-and-troubleshooting.md`, "A PC shows DOWN
 
 In the repo folder:
 ```powershell
-cd "C:\Git Repos\Crown-Hearth"
+cd "C:/path/to/repo"
 lc sh --on pc6600 -- "npm run typecheck"
 ```
 - The first time it copies the repo (~4,700 files) and runs `npm ci` on the RX 6600 PC (needs its internet; ~1 min).

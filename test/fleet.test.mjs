@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+// tests run shell commands starting with `node`: make sure the node running the tests is on PATH
+{ const p = await import('node:path'); process.env.PATH = p.dirname(process.execPath) + p.delimiter + (process.env.PATH || ''); }
 import { spawnSync } from 'node:child_process';
 import * as fleet from '../bin/fleet.mjs';
 import * as wk from '../bin/worker.mjs';

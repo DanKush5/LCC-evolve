@@ -235,7 +235,7 @@ test('settle summary: one block per task with label, tests, history; list for th
 });
 
 test('every role resolves a prompt (file, else built-in); review/triage prompts load from prompts/', () => {
-  const home = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
+  const home = path.resolve(path.dirname(decodeURIComponent(new URL(import.meta.url).pathname).replace(/^\/(\w:)/, '$1')), '..');
   const cfg = resolveConfig({ home });
   for (const role of Object.keys(cfg.roles)) assert.ok(lv2.rolePrompt(home, cfg, role).trim().length > 20, role);
   for (const role of Object.keys(lv2.BUILTIN_ROLE)) assert.ok(lv2.rolePrompt(home, { roles: {} }, role).length > 20, role);

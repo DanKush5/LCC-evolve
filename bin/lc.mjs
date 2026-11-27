@@ -31,6 +31,8 @@ import * as cmp from './compact.mjs';
 import * as v3 from './loopv3.mjs';
 import * as c3 from './chainv3.mjs';
 import * as c4 from './chainv4.mjs';
+import * as c5 from './chainv5.mjs';
+import * as v5 from './loopv5.mjs';
 import * as v4 from './loopv4.mjs';
 import * as x2 from './explore2.mjs';
 import * as fleet from './fleet.mjs'; // fleet-hooks: several PCs share model + CPU work (FLEET.md)
@@ -966,7 +968,7 @@ async function reviewResults(cfg, results, root, agentFlag, jobs) {
     review.push({ r, f });
   }
   if (!review.length) return;
-  const out = await pool(review, jobs, x => runTask(cfg, x.f, root, agentFlag).catch(e => ({ status: 'ERROR', error: String(e.message || e) })));
+  const out = await pool(review, jobs, x => runTask(cfg, x.f, root, agentFlag).catch(e => save(paths(x.f), { task: x.f, status: 'ERROR', error: String(e.message || e) })));
   out.forEach((res, i) => {
     const { r, f } = review[i];
     const tokens = res.tokens || 0;
@@ -1254,7 +1256,7 @@ async function reportResults(cfg, results, root, agentFlag, jobs) {
     todo.push({ r, f, targetTask });
   }
   if (!todo.length) return;
-  const out = await pool(todo, jobs, x => runTask(cfg, x.f, root, agentFlag).catch(e => ({ status: 'ERROR', error: String(e.message || e) })));
+  const out = await pool(todo, jobs, x => runTask(cfg, x.f, root, agentFlag).catch(e => save(paths(x.f), { task: x.f, status: 'ERROR', error: String(e.message || e) })));
   todo.forEach((x, i) => {
     const txt = fs.existsSync(paths(x.f).out) ? fs.readFileSync(paths(x.f).out, 'utf8') : '';
     const v = /VERDICT:\s*(READY|NEEDS-LEAD)/i.exec(txt);
@@ -1422,7 +1424,7 @@ async function runSectioner(cfg, root, rels, log = console.log) {
       fs.mkdirSync(dir, { recursive: true });
       const tasks = sectionTasks(root, rel, text0, o, dir);
       log(`sections: ${rel}: ${tasks.length} task(s) (${sectionNeeds(text0, o).need})`);
-      const res = await pool(tasks, Math.min(tasks.length, 4), t => runTask(cfg, t, root, agent).catch(e => ({ status: 'ERROR', error: String(e.message || e) })));
+      const res = await pool(tasks, Math.min(tasks.length, 4), t => runTask(cfg, t, root, agent).catch(e => save(paths(t), { task: t, status: 'ERROR', error: String(e.message || e) })));
       const applied = [], dropped = [], plans = [], describe = [];
       for (let i = 0; i < tasks.length; i++) {
         const meta = parseTask(fs.readFileSync(tasks[i], 'utf8')).meta;
@@ -1483,6 +1485,7 @@ export function nextStepHint(r) {
   if (/CONTEXT-OVERFLOW|context size has been exceeded/i.test(err)) return 'too much input: split the task along a seam or cut its @includes/explore scope (name the exact section/function); never re-run unchanged';
   if (r.status === 'TRUNCATED') return `output too big: split into two tasks (e.g. types/presentational part, then wiring); raw output: lc show ${r.task || '<task>'} --out`;
   if (r.status === 'CLAIMED') return 'allow: names a file another agent holds: claim a free section (lc sections show <file>; lc claim <file>#<label>) and allow only that, or drop the item and escalate';
+  if (ws.effStatus(r) === 'NOOP') return 'the writer says nothing needs changing: confirm the goal is already met (drop the task) or re-brief what is missing';
   if (r.status === 'NO_EDITS' || r.status === 'BLOCKED') return 'read its notes (lc show <task> --out); the brief lacked a pointer or decision: add it, then re-run';
   if (r.status === 'FAIL' || r.status === 'PARTIAL') return 'SEARCH blocks did not anchor: name the function/section in the brief (or @include the exact range) and re-run, or lc reply with the failing anchor';
   return '';
@@ -1499,19 +1502,20 @@ export function digestWave(dir, out = {}) {
     tok += r.tokens || 0;
     if (r.v3) {
       const hz = r.v3.haiku || {};
-      lines.push(`${name.padEnd(30)} ${(r.role || '').padEnd(8)} ${r.v3.verdict.padEnd(9)} ${r.files ? `${r.files.length}f +${r.add} -${r.del}` : ''}${r.applied ? '  [applied]' : ''}  writer ${r.v3.writerCalls} call(s) ${r.v3.writerTokens} tok, ${r.v3.fixRounds} fix round(s), verifier ${r.v3.verifierRounds} round(s) ${hz.cost != null ? '$' + hz.cost.toFixed(3) : ''}`);
+      lines.push(`${name.padEnd(30)} ${(r.role || '').padEnd(8)} ${r.v3.verdict.padEnd(9)} ${r.files ? `${r.files.length}f +${r.add} -${r.del}` : ''}${r.applied ? '  [applied]' : ''}  writer ${r.v3.writerCalls} call(s) ${r.v3.writerTokens} tok, ${r.v3.fixRounds} fix round(s)${r.v5?.formatRetries ? ', format retry x' + r.v5.formatRetries : ''}, verifier ${r.v3.verifierRounds} round(s) ${hz.cost != null ? '$' + hz.cost.toFixed(3) : ''}`);
       if (r.attempts) lines.push(`    attempts ${r.attempts.n}/${r.attempts.max}${r.attempts.n >= r.attempts.max ? ' (budget used: lc reply/retry --attempts N after changing the brief)' : ''}`);
       for (const l of String(r.v3.note || '').split('\n').filter(Boolean).slice(0, 8)) lines.push('    ' + l.slice(0, 220));
       if (r.v3.checks?.length) lines.push('    checks: ' + r.v3.checks.join(', '));
       if (r.applied) continue;
       if (r.status === 'OK' && r.files?.length) { skim.push(name + ' (checker PASS)'); out.ready.push(path.join(dir, name + '.md')); }
+      else if (r.status === 'NOOP') full.push(`${name} (NOOP: the writer says nothing needs changing; lead decides: read ${r.v3.noteFile || 'the note'})`);
       else full.push(`${name} (ESCALATE: read ${r.v3.noteFile || 'the note'})`);
       continue;
     }
     const c = r.checks || {};
     const lensTxt = Object.entries(c).map(([k, v]) => `${k} ${v.verdict}`).join(', ');
     const big = (r.add || 0) + (r.del || 0);
-    lines.push(`${name.padEnd(30)} ${(r.role || '').padEnd(8)} ${(r.status || '').padEnd(9)} ${r.files ? `${r.files.length}f +${r.add} -${r.del}` : ''}${lensTxt ? '  checks: ' + lensTxt : ''}${r.applied ? '  [applied]' : ''}`);
+    lines.push(`${name.padEnd(30)} ${(r.role || '').padEnd(8)} ${ws.effStatus(r).padEnd(9)} ${r.files ? `${r.files.length}f +${r.add} -${r.del}` : ''}${lensTxt ? '  checks: ' + lensTxt : ''}${r.applied ? '  [applied]' : ''}`);
     for (const [k, v] of Object.entries(c)) for (const fd of (v.findings || []).filter(x => /^\[(high|medium)\]/i.test(x)).slice(0, 3)) lines.push(`    ${k}: ${fd.slice(0, 180)}`);
     if (r.notes && r.status !== 'OK') lines.push(`    notes: ${r.notes.split('\n')[0].slice(0, 160)}`);
     if (/LC CHECK:/.test(r.notes || '')) lines.push(`    ${(/LC CHECK:[^\n]*/.exec(r.notes) || [''])[0].slice(0, 170)}`);
@@ -1549,7 +1553,7 @@ export function digestWave(dir, out = {}) {
       if (esc) { full.push(`${af ? af.task : name} (ESCALATED by triage: ${String(esc.reason).slice(0, 140)})`); continue; }
     }
     if (r.role === 'reviewer' || r.applied) continue;
-    if (!r.files?.length) { if (r.status !== 'OK') full.push(`${name} (${r.status}: no diff, see notes)`); continue; }
+    if (!r.files?.length) { if (r.status !== 'OK') full.push(`${name} (${ws.effStatus(r)}: no diff, see notes${ws.effStatus(r) === 'NOOP' ? '; writer says nothing needs changing: confirm the goal is met or re-brief' : ''})`); continue; }
     const verdicts = Object.values(c).map(v => v.verdict);
     const rep = r.report;
     if (rep) lines.push(rep.deterministic ? `    sign-off: ${rep.verdict} (${rep.reason})${rep.for && rep.for !== path.basename(r.task || '') ? `  [for ${rep.for}]` : ''}` : `    report -> ${rep.file}: ${rep.verdict}${rep.reason ? ' (' + rep.reason + ')' : ''}${rep.for && rep.for !== path.basename(r.task || '') ? `  [for ${rep.for}]` : ''}`);
@@ -1999,6 +2003,10 @@ export function touchVm(vm) { try { fs.mkdirSync(path.dirname(vmActivityPath(vm)
 export const vmLastUse = vm => { try { return JSON.parse(fs.readFileSync(vmActivityPath(vm), 'utf8')).at || 0; } catch { return 0; } };
 // Start a pool/live VM that the watcher stopped while idle (and its live dev server, if it had one).
 async function ensureVmRunning(vm) {
+  const restoreLease = vmm.keepLease(HOME, vm); // starting a VM must never drop its lease
+  try { return await ensureVmRunning0(vm); } finally { restoreLease(); }
+}
+async function ensureVmRunning0(vm) {
   touchVm(vm);
   const st = await vmb.status().catch(() => null);
   const v = (st?.vms || []).find(x => x.name === vm);
@@ -2249,12 +2257,13 @@ export function makeVmBrowserTools(cfg, name, root, meta, lookFn, label) {
       return;
     }
     if (meta.build) {
+      await ensureVmRunning(name); // a stopped VM otherwise fails with a confusing copy error; the lease holder's task may start it
       // Build INSIDE the VM from the working tree (+ staged, unapplied task edits from `with:`), offline, against the
       // node_modules copy that browser-prep stored for this lockfile. Nothing of it runs on the host.
       const stage = buildSourceStage(root, meta.with);
       try {
         const c = await vmb.copyIn(name, stage.dir, 'C:\\lc\\src');
-        if (!c.ok) throw new Error(`could not copy the source into the VM: ${c.err}`);
+        if (!c.ok) throw new Error(`could not copy the source into the VM: ${c.err} (if ${name} is Off: lc vm start ${name.replace(/^lc-/, '')}, then lc vm browser-prep ${name.replace(/^lc-/, '')} if the browser kit is missing)`);
       } finally { fs.rmSync(stage.dir, { recursive: true, force: true }); }
       const b = await vmb.exec(name, [
         `if (-not (Test-Path '${GB}\\npm\\bin\\npm-cli.js')) { 'LC-NO-NPM'; return }`,
@@ -2407,7 +2416,7 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
     if (!chk.ok) return save(paths(taskFile), { task: taskFile, agent, role: meta.role, status: 'CLAIMED', error: 'files claimed by another agent: ' + chk.holders.join('; ') });
     snapshotClaims(root, agent, claims);
   }
-  const slot = await coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root, dir: path.dirname(taskFile), ...(ropts.chain ? { chain: ropts.chain } : {}) },
+  const slot = await coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root, dir: path.dirname(taskFile), ...(ropts.chain ? { chain: ropts.chain } : {}), ...(meta.role === 'browsertest' ? { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) } : {}) },
     w => console.log(`  ${name}: queued at position ${w.position} (${w.running}/${opts.cap} running), est. wait ~${w.waitSec}s${w.hold ? `; DRAIN HOLD (${w.hold}): starts when it is released` : ''}`));
   const redraw = () => coord.updateBoard(ropts.boardRoot || root, HOME, opts, () => {}).catch(() => {});
   await redraw();
@@ -2467,7 +2476,7 @@ function gateError(cfg, meta, root, agent) {
   if (meta.vm) {
     let name;
     try { name = vmm.vmName(meta.vm); } catch (e) { return e.message; }
-    if (!vmm.leaseOk(HOME, name, agent, cfg.vm?.leaseTtlMin)) return `VM ${name} is not leased to agent ${agent}: a Claude agent must run "lc vm open ${name} --agent ${agent}" first`;
+    if (!vmm.leaseOk(HOME, name, agent, cfg.vm?.leaseTtlMin)) return `VM ${name} is not leased to agent ${agent} (no lease, expired, or held by another agent: see lc vm status): a Claude agent must run "lc vm open ${name} --agent ${agent}" first`;
   }
   return '';
 }
@@ -2618,10 +2627,16 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
           : explore ? explore.call(tn, tc.function?.arguments) : `tool ${tn} is not available`;
         messages.push({ role: 'tool', tool_call_id: tc.id, content });
       }
+      // loop v5 (brief 208): once, at ~2/3 of the read budget, remind the writer to write (carried by the last tool result)
+      if (explore && !stats.budgetNudged && v5.budgetNudgeDue(explore.state.calls, cfg.explore.maxCalls, { frac: cfg.explore.budgetNudgeFrac ?? 0.67, on: cfg.explore.budgetNudge === true })) {
+        const lm = messages[messages.length - 1];
+        if (lm && lm.role === 'tool') { lm.content = String(lm.content || '') + '\n\n' + v5.BUDGET_NUDGE_TEXT; stats.budgetNudged = true; }
+      }
       if ((explore && explore.state.calls > cfg.explore.maxCalls + (cfg.explore.finalizeExtra ?? 0)) || (vmTools && vmTools.state.calls > (cfg.vm?.maxToolCalls || 60))
         || (brTools && brTools.state.calls > (cfg.browser?.maxToolCalls || bt.BROWSER_DEFAULTS.maxToolCalls) + 4)
         || (sbOn && sandbox.runsUsed > sandbox.opts.maxRuns + 3)) {
         let f;
+        const GR = Math.max(0, +(cfg.explore?.graceReads ?? 2));
         scoutReady(JSON.parse(JSON.stringify(messages)));
         if (cfg.cleanFinal !== false && meta.role !== 'browsertest' && !vmTools && !brTools) {
           // CLEAN closing call (loop tuner 2026-11-10): after ~15-25 tool turns the model keeps emitting tool-call markup even with
@@ -2631,7 +2646,7 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
           let cm = fin.messages, extra = '';
           f = await chat(cfg, cm, roleCfg, fm, null);
           add(f);
-          for (let g = 0; g < 2 && /<tool_call>|<function=/.test(f.content); g++) {
+          for (let g = 0; g < GR && /<tool_call>|<function=/.test(f.content); g++) { // loop v5 (T1): tool-call markup in the closing answer is honoured by serving the read (cfg.explore.graceReads, default 2)
             const want = textToolCalls(f.content)[0];
             const served = explore && want ? explore.grace(want.function?.name, want.function?.arguments) : null;
             extra += served ? `One more small read, served as text:\n${served}\n\n` : '';
@@ -2648,9 +2663,9 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
         add(f);
         // Grace reads: a model that ran out of budget one range short of its answer kept asking for that range
         // and ended NO_EDITS (audit 2026-11-08). Serve up to 2 small reads (as text), then insist.
-        for (let g = 0; g < 3 && /<tool_call>|<function=/.test(f.content); g++) {
+        for (let g = 0; g < GR + 1 && /<tool_call>|<function=/.test(f.content); g++) {
           const want = textToolCalls(f.content)[0];
-          const served = g < 2 && explore && want ? explore.grace(want.function?.name, want.function?.arguments) : null;
+          const served = g < GR && explore && want ? explore.grace(want.function?.name, want.function?.arguments) : null;
           messages.push({ role: 'assistant', content: f.content }, { role: 'user', content: served
             ? `Tools are closed; this one last small read is served as text:\n${served}\n\nNow write the final answer: edit blocks, then NOTES.`
             : 'Tool calls are not available any more. Using only what you already read, write the final answer now: edit blocks, then NOTES.' });
@@ -2710,15 +2725,18 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
   let plan = planEdits(root, parsed.blocks, meta.allow);
   // Format retry: an answer with NO edit blocks (tool-call markup, prose, a header variant) gets one reminder turn with tools
   // closed before the task is marked NO_EDITS (loop tuner 2026-11-10: 10 of 15 NO_EDITS in one project were this).
-  for (let k = 0; k < (cfg.formatRetry ?? 1) && !parsed.blocks.length && !parsed.errors.length && r.finish !== 'length'
+  // Malformed blocks (parse errors, no usable block) get the same retry; the reminder names what was wrong (loop tuner 2026-11-26).
+  let formatRetries = 0;
+  for (let k = 0; k < (cfg.formatRetry ?? 1) && !parsed.blocks.length && r.finish !== 'length'
     && !/BLOCKED:|nothing (needs|to) (to )?(change|do)|already (applied|done|in place|implemented|present)|no (edits|changes) (are |is )?(needed|required)/i.test(r.content); k++) {
+    formatRetries++;
     const want = textToolCalls(r.content)[0];
     const served = explore && want ? explore.grace(want.function?.name, want.function?.arguments) : null;
     messages.push({ role: 'assistant', content: r.content || '(no answer)' }, { role: 'user', content: (served ? `Tools are closed; this one last small read is served as text:
 ${served}
 
 ` : '')
-      + 'Your reply contained no edit blocks. Reply NOW with only edit blocks in the FILE: / <<<<<<< SEARCH / ======= / >>>>>>> REPLACE format (plain text, no JSON, no tool calls), then NOTES. SEARCH text must be copied from the code you already saw. If the task cannot be done, reply with no blocks and NOTES: BLOCKED: <why>; if nothing needs changing, NOTES: NOTHING TO CHANGE: <why>.' });
+      + (parsed.errors.length ? `Your edit blocks were malformed (${parsed.errors.slice(0, 3).join('; ')}). Each block is exactly: a line "FILE: path", then "<<<<<<< SEARCH", the exact old lines, "=======", the new lines, ">>>>>>> REPLACE". ` : 'Your reply contained no edit blocks. ') + 'Reply NOW with only edit blocks in the FILE: / <<<<<<< SEARCH / ======= / >>>>>>> REPLACE format (plain text, no JSON, no tool calls), then NOTES. SEARCH text must be copied from the code you already saw. If the task cannot be done, reply with no blocks and NOTES: BLOCKED: <why>; if nothing needs changing, NOTES: NOTHING TO CHANGE: <why>.' });
     const f = await chat(cfg, messages, roleCfg, meta, null);
     add(f);
     const pf = parseEdits(f.content);
@@ -2789,6 +2807,7 @@ ${served}
   fs.writeFileSync(p.conv, JSON.stringify([...messages, { role: 'assistant', content: convLast ?? r.content }]));
 
   const blocked = /BLOCKED:/i.test(parsed.notes) && !parsed.blocks.length;
+  const noop = !blocked && !parsed.blocks.length && r.finish !== 'length' && /NOTHING TO CHANGE/i.test(parsed.notes || '');
   const diff = plan.files.length ? makeDiff(p.work, plan.files) : '';
   fs.writeFileSync(p.diff, diff);
   const errs = [...parsed.errors.map(e => ({ error: e })), ...plan.errors];
@@ -2808,7 +2827,7 @@ ${served}
     ...result, status, notes, untouched, errors: errs, ...(verify ? { verify } : {}),
     blocks: parsed.blocks.length, ...diffStat(diff),
     files: plan.files.map(f => ({ rel: f.rel, existed: f.exists, origSha: sha(f.origRaw), staged: path.relative(path.dirname(taskFile), path.join(p.work, 'b', f.rel)) })),
-    edits: parsed.blocks, ...stats, repairs, ...exploreInfo(), seconds: (Date.now() - t0) / 1000, applied: false,
+    edits: parsed.blocks, ...stats, ...(formatRetries ? { formatRetries } : {}), ...(noop ? { noop: true } : {}), repairs, ...exploreInfo(), seconds: (Date.now() - t0) / 1000, applied: false,
   });
 }
 
@@ -2818,15 +2837,16 @@ function save(p, obj) { fs.writeFileSync(p.result, JSON.stringify(obj, null, 2))
 
 export function v3Line(name, r, applied) {
   const h = r.v3.haiku || {}, tok = (h.input || 0) + (h.cacheRead || 0) + (h.cacheWrite || 0) + (h.output || 0);
-  const cost = `${r.tokens || 0} local tok, checker ${tok} tok $${(h.cost || 0).toFixed(3)}, ${(r.seconds || 0).toFixed(0)}s${r.v4 ? ', ' + v4.v4Suffix(r) : ''}`;
+  const cost = `${r.tokens || 0} local tok, checker ${tok} tok $${(h.cost || 0).toFixed(3)}, ${(r.seconds || 0).toFixed(0)}s${r.v4 ? ', ' + v4.v4Suffix(r) : ''}${r.v5 ? ', ' + v5.v5Suffix(r) : ''}`;
   if (r.status === 'OK') return `${name.padEnd(28)} PASS${applied === undefined ? '' : applied ? ' applied' : ' (NOT applied)'} ${r.files.length}f +${r.add}/-${r.del}  (${r.v3.fixRounds ? r.v3.fixRounds + ' fix round(s), ' : ''}${cost})`;
+  if (r.status === 'NOOP') return `${name.padEnd(28)} NOOP: writer says nothing to change: ${String(r.v3.note || "").replace(/^WRONG:\s*/i, "").replace(/\s+/g, " ").slice(0, 170)}  [note: ${r.v3.noteFile || "-"}; ${cost}]`;
   const why = String(r.v3.note || r.error || r.status).split('\n').find(l => /^WRONG:/i.test(l)) || String(r.v3.note || r.error || r.status).split('\n')[0];
   return `${name.padEnd(28)} ESCALATE: ${why.replace(/^WRONG:\s*/i, '').replace(/\s+/g, ' ').slice(0, 170)}  [note: ${r.v3.noteFile || '-'}; ${cost}]`;
 }
 function line(r) {
   const name = path.basename(r.task).replace(/\.md$/, '');
   if (r.v3) return v3Line(name, r);
-  const parts = [name.padEnd(28), (r.role || '').padEnd(8), (r.status || '').padEnd(9)];
+  const parts = [name.padEnd(28), (r.role || '').padEnd(8), ws.effStatus(r).padEnd(9)];
   if (r.files) parts.push(`${r.files.length} file(s) +${r.add} -${r.del}`);
   if (r.tokens != null) parts.push(`${r.tokens} tok`, `${(r.tps || 0).toFixed(1)} tok/s`, `${(r.seconds || 0).toFixed(0)}s`);
   if (r.think != null) parts.push(r.think ? 'think' : 'no-think');
@@ -2859,6 +2879,7 @@ function makeV3Deps(cfg) {
     doneWhenCommands: lv2.doneWhenCommands, lineDelta: coord.lineDelta,
     loadSkill: () => { try { return fs.readFileSync(path.join(HOME, 'skill', 'local-coder', 'HAIKU-VERIFIER.md'), 'utf8'); } catch { return 'You verify a change in a working copy. End with RESULT: PASS | FIX | ESCALATE and a NOTE.'; } },
     runWriter: (c, tf, root, agent, ropts) => runTask(c, tf, root, agent, ropts),
+    loadGroupSkill: () => { try { return fs.readFileSync(path.join(HOME, 'skill', 'local-coder', 'HAIKU-GROUP.md'), 'utf8'); } catch { return ''; } },
   };
 }
 async function pool(items, n, fn) {
@@ -2870,14 +2891,20 @@ async function pool(items, n, fn) {
   return out;
 }
 
-function expandArgs(list) {
+function expandArgs(list, session) {
   const out = [];
-  for (const a of list) {
+  for (let a of list) {
+    // T3 (brief 190): a bare wave name (`w1`) that is not a folder here resolves inside the caller's session folder (cwd under .lc/<session>/, --session, LC_SESSION), never to another lead's w1
+    if (!fs.existsSync(a) && !/[\/\\*]/.test(a)) {
+      const rr = v5.resolveWaveName(a, { cwd: process.cwd(), repo: repoRoot(process.cwd()), session: typeof session === 'string' && session ? session : process.env.LC_SESSION || '' });
+      if (rr.error) throw new Error(rr.error);
+      a = rr.path;
+    }
     if (fs.existsSync(a) && fs.statSync(a).isDirectory()) {
-      for (const f of fs.readdirSync(a).sort()) if (/\.md$/i.test(f) && !/\.(out|v\dnote|note)\.md$/i.test(f)) out.push(path.join(a, f));
+      for (const f of fs.readdirSync(a).sort()) if (/\.md$/i.test(f) && !/^INTENT\.md$/i.test(f) && !/\.(out|v\dnote|note)\.md$/i.test(f)) out.push(path.join(a, f));
     } else if (/\*/.test(a)) {
       const dir = path.dirname(a), re = globToRe(path.basename(a));
-      for (const f of fs.readdirSync(dir).sort()) if (re.test(f) && !/\.(out|v\dnote|note)\.md$/i.test(f)) out.push(path.join(dir, f));
+      for (const f of fs.readdirSync(dir).sort()) if (re.test(f) && !/^INTENT\.md$/i.test(f) && !/\.(out|v\dnote|note)\.md$/i.test(f)) out.push(path.join(dir, f));
     } else out.push(a);
   }
   return out.map(f => path.resolve(f));
@@ -3362,7 +3389,8 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
       const chatAt = pw.lastChatActivity(o.activityDirs);
       const s = { now, serverUp, tasks: tasks + (act && act.busy ? 1 : 0), lastTaskAt, lastChatAt: chatAt ? chatAt - head : null, claudeShells: shells ? shells.length : 1,
         lastCpuBusyAt, lastGpuBusyAt: gpuPct == null && !lastGpuBusyAt ? null : lastGpuBusyAt,
-        userIdleMin: Number.isFinite(idleMs) ? (idleMs + head) / 60000 : 0, vmsRunning: null, lcVmsRunning: 0 };
+        userIdleMin: Number.isFinite(idleMs) ? (idleMs + head) / 60000 : 0, vmsRunning: null, lcVmsRunning: 0,
+        leasedVms: Object.values(vmm.readLeases(HOME)).filter(l => l && Date.now() - Date.parse(l.since) < (cfg.vm?.leaseTtlMin ?? vmm.VM_DEFAULTS.leaseTtlMin) * 60000).length };
       let d = pw.decide(s, o), vms = [];
       if (d.wantVmInfo || once) {
         try {
@@ -3513,7 +3541,7 @@ const USAGE = `lc: local coding worker
   lc vm create|start|stop|reset|destroy <name>   (Claude only) isolated test VMs: no network, no GPU, no devices,
                                     CPU/RAM capped by the broker's protected config, differencing disk, clean checkpoint
   lc vm snapshot <name>             (Claude only) make the VM's current state its new reset point (prepared target)
-  lc vm open|close <name> --agent N lease a VM to an agent: its tasks with "vm: <name>" (role vmtest) get in-VM tools
+  lc vm open|close|release <name> --agent N lease a VM to an agent: its tasks with "vm: <name>" (role vmtest) get in-VM tools
   lc vm base --iso <vmRoot>\\iso\\x.iso | --log | --delete   (once) the broker builds the read-only base image
   lc vm copy-in <name> <hostPath> [guestPath] | copy-out <name> <guestPath> <hostPath>   move files (no network)
   lc vm log [name] [--tail N]       audit trail: every command the local model ran inside VMs
@@ -3575,7 +3603,7 @@ Tasks live under <project>/.lc/ (auto-excluded from git).`;
 
 async function main(argv) {
   // Flags that take a value consume the next argument; everything else that is not --x is positional.
-  const VALUE_FLAGS = new Set(['out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept']);
+  const VALUE_FLAGS = new Set(['session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept']);
   for (const f of ['on', 'pull']) VALUE_FLAGS.add(f); // fleet-hooks
   const dd = argv.indexOf('--');
   const tail = dd >= 0 ? argv.slice(dd + 1) : [];
@@ -3668,7 +3696,7 @@ async function main(argv) {
     // Longest-first: the server packs every running request's prompt into shared 8k-token chunks; starting the
     // biggest tasks first keeps all slots busy and avoids one long task running alone at the end of a wave.
     const sizeOf = t => { try { const { body } = parseTask(fs.readFileSync(t, 'utf8')); return expandBody(body, root, path.dirname(t)).text.length + (/explore:\s*on/i.test(fs.readFileSync(t, 'utf8')) ? 40000 : 0); } catch { return 0; } };
-    const tasks = expandArgs(args).map(t => [t, sizeOf(t)]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
+    const tasks = expandArgs(args, flag('session')).map(t => [t, sizeOf(t)]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
     if (!tasks.length) { console.log('no task files'); return 1; }
     // browsertest `live: on` in a VM leased to this agent: start the live dev server if it is not running
     // (fac a5ee 2026-11-10 submitted a wave twice because the server had to be started by hand first).
@@ -3716,7 +3744,7 @@ async function main(argv) {
       const marker = path.join(path.dirname(tasks[0]), '.lc-run.json');
       const log = path.join(path.dirname(tasks[0]), '.lc-run.log');
       const childArgs = [fileURLToPath(import.meta.url), 'run', ...tasks, '--root', root, '--marker', marker];
-      for (const f of ['agent', 'jobs', 'loop']) if (typeof flag(f) === 'string') childArgs.push('--' + f, flag(f));
+      for (const f of ['agent', 'jobs', 'loop', 'session']) if (typeof flag(f) === 'string') childArgs.push('--' + f, flag(f));
       if (flag('review')) childArgs.push('--review');
       if (flag('no-review')) childArgs.push('--no-review');
       if (flag('settle')) childArgs.push('--settle');
@@ -3737,19 +3765,22 @@ async function main(argv) {
     process.once('exit', () => { for (const d of waveDirs) ws.clearPhase(d); });
     setPhase('running tasks');
     const loopKind = String(flag('loop') || cfg.loop || 'v4');
+    const loopV5 = loopKind === 'v5'; // lean loop (brief 190): one writer with leeway, own checks, ONE checker pass per group of diffs
     const loopV4 = loopKind === 'v4';
-    const loopV3 = loopKind === 'v3' || loopV4; // chain loops: no review/triage/report stages
+    const loopV3 = loopKind === 'v3' || loopV4 || loopV5; // chain loops: no review/triage/report stages
     let results, c4P = null;
     if (loopV3) {
       // loop v3 (2026-11-11): one pipelined chain per task, Qwen writer -> checker verifier/fixer in a scratch copy; no review/triage/report stages
       await v3.loadRunnerFromEnv();
-      const CH = loopV4 ? c4 : c3;
+      const CH = loopV5 ? c5 : loopV4 ? c4 : c3;
       const P = CH.makeProcessState(cfg, root, HOME);
       c4P = loopV4 ? P : null;
       process.once('exit', () => CH.cleanupProcess(P));
       setPhase(loopV4 ? 'writers + review + judge' : 'writers + verifiers');
       const D = makeV3Deps(cfg);
-      results = await pool(tasks, tasks.length, t => CH.runChain(D, cfg, t, root, flag('agent'), P, { history: readAttempts(t) }).catch(e => save(paths(t), { task: t, status: 'ERROR', error: String(e.stack || e.message || e).slice(0, 400) })).then(r => { const a = r && recordAttempt(t, r, cfg); if (a) { try { const rp = paths(t).result, cur = JSON.parse(fs.readFileSync(rp, 'utf8')); fs.writeFileSync(rp, JSON.stringify({ ...cur, chainId: a.chainId, attempts: { n: a.n, max: a.max, runs: a.total } }, null, 2)); r.attempts = { n: a.n, max: a.max, runs: a.total }; } catch {} } return r; }));
+      const gs = loopV5 ? c5.groupStream(D, cfg, P, root, flag('agent'), console.log) : null; // v5: checker passes start as tasks finish (no wave barrier)
+      results = await pool(tasks, tasks.length, t => CH.runChain(D, cfg, t, root, flag('agent'), P, { history: readAttempts(t) }).catch(e => save(paths(t), { task: t, status: 'ERROR', error: String(e.stack || e.message || e).slice(0, 400) })).then(r => { const a = r && recordAttempt(t, r, cfg); if (a) { try { const rp = paths(t).result, cur = JSON.parse(fs.readFileSync(rp, 'utf8')); fs.writeFileSync(rp, JSON.stringify({ ...cur, chainId: a.chainId, attempts: { n: a.n, max: a.max, runs: a.total } }, null, 2)); r.attempts = { n: a.n, max: a.max, runs: a.total }; } catch {} } if (gs && r) try { gs.add(r); } catch {} return r; }));
+      if (loopV5) { setPhase('checker group pass'); try { await gs.drain(); } catch (e) { console.log('checker group pass failed: ' + String(e.message || e).slice(0, 200)); } }
       CH.cleanupProcess(P);
     } else results = await pool(tasks, jobs, t => runTask(cfg, t, root, flag('agent')).catch(e => save(paths(t), { task: t, status: 'ERROR', error: String(e.message || e) })));
     const reviewing = !loopV3 && (flag('review') || (cfg.reviewByDefault && !flag('no-review')));
@@ -3771,8 +3802,8 @@ async function main(argv) {
     const summary = [...results].sort((x, y) => String(x.task).localeCompare(String(y.task))).map(line).join('\n') +
       `\n-- ${results.length} task(s), ${tok} tokens, ${((Date.now() - t0) / 1000).toFixed(0)}s wall`;
     const hk = results.reduce((a, r) => { const h = r.v3?.haiku; if (h) { a.cost += h.cost || 0; a.tok += (h.input || 0) + (h.cacheRead || 0) + (h.cacheWrite || 0) + (h.output || 0); } return a; }, { cost: 0, tok: 0 });
-    const vt = v4.v4Totals(results);
-    console.log(`-- ${results.length} task(s), ${tok} local tokens${loopV3 ? `, checker ${hk.tok} tokens ~${hk.cost.toFixed(3)}` : ''}${vt.tasks ? `, candidates ${vt.candidates}, rounds ${vt.rounds}, judge patches ${vt.judgePatches}, checker calls ${vt.haikuCalls}` : ''}, ${((Date.now() - t0) / 1000).toFixed(0)}s wall`);
+    const vt = v4.v4Totals(results), v5t = v5.v5Totals(results);
+    console.log(`-- ${results.length} task(s), ${tok} local tokens${loopV3 ? `, checker ${hk.tok} tokens ~${hk.cost.toFixed(3)}` : ''}${vt.tasks ? `, candidates ${vt.candidates}, rounds ${vt.rounds}, judge patches ${vt.judgePatches}, checker calls ${vt.haikuCalls}` : ''}${v5t.tasks ? `, v5: ${v5t.groups} checker group(s), checker pass ${v5t.haikuPass} / fixed ${v5t.haikuFixed} / escalate ${v5t.haikuEscalate}, own fix rounds ${v5t.fixRounds}${v5t.formatRetries ? ', format retries ' + v5t.formatRetries : ''}${v5t.noop ? ', noop ' + v5t.noop : ''}` : ''}, ${((Date.now() - t0) / 1000).toFixed(0)}s wall`);
     if (c4P) { try { await c4.drainLearning(c4P); } catch {} }
     const code = results.every(r => ['OK', 'PASS'].includes(r.status)) ? 0 : 2;
     if (typeof flag('marker') === 'string') {
@@ -3975,8 +4006,10 @@ async function main(argv) {
     // VM lifecycle: for agents with a shell (Claude) only; the local model never gets these. Every Hyper-V action
     // goes through the VM broker (vm/broker/): this user has no Hyper-V rights, and the broker alone decides the
     // isolation settings and limits.
-    const sub = args[0], o = vmOpts(cfg);
+    const sub = args[0] === 'release' ? 'close' : args[0], o = vmOpts(cfg); // release = alias of close
     const name = args[1] ? vmm.vmName(args[1]) : null;
+    // start/stop/reset/prep/exec never drop an existing lease, whatever else touches the lease file meanwhile
+    if (name && /^(create|start|stop|reset|snapshot|restore|exec|copy-in|copy-out|browser-prep|check-prep)$/.test(sub)) process.on('exit', vmm.keepLease(HOME, name));
     // Any lc vm command on a VM counts as use, for as long as it runs (browser-prep and live start take minutes):
     // the watcher must not stop the VM under it.
     if (name && /^(create|start|reset|exec|copy-in|copy-out|browser-prep|check-prep|snapshot|open)$/.test(sub)) { touchVm(name); setInterval(() => touchVm(name), 30000).unref(); }
@@ -4010,7 +4043,7 @@ async function main(argv) {
       console.log(`-- ${Math.min(rows.length, +flag('tail', 30))} of ${rows.length} entries; full log: ${f}`);
       return 0;
     }
-    if (!name && sub !== 'log' && sub !== 'check-status') { console.log('usage: lc vm status | base --iso <iso> | base --log | create|start|stop|reset|snapshot|destroy|open|close <name> [--agent N] | exec <name> -- "<cmd>" | copy-in|copy-out | log [name] | broker-log'); return 1; }
+    if (!name && sub !== 'log' && sub !== 'check-status') { console.log('usage: lc vm status | base --iso <iso> | base --log | create|start|stop|reset|snapshot|destroy|open|close|release <name> [--agent N] | exec <name> -- "<cmd>" | copy-in|copy-out | log [name] | broker-log'); return 1; }
     if (['create', 'start', 'stop', 'reset', 'snapshot', 'destroy'].includes(sub)) {
       const r = await vmb.op({ op: sub, name }, 1200e3);
       if (r.ok && sub === 'destroy') { const l = vmm.readLeases(HOME); delete l[name]; vmm.writeLeases(HOME, l); }
@@ -4245,7 +4278,7 @@ async function main(argv) {
       fs.writeFileSync(f, `---\nrole: analyst\nexplore: on\nthink: on\n---\n# Change group ${i + 1} of ${groups.length} (since ${since})\nFiles: ${g.label}\n\n\`\`\`diff\n${g.diff}\n\`\`\`\n`);
       return f;
     });
-    const results = await pool(tasks, +flag('jobs', cfg.server.parallel), t => runTask(cfg, t, root, flag('agent')).catch(e => ({ status: 'ERROR', error: String(e.message || e) })));
+    const results = await pool(tasks, +flag('jobs', cfg.server.parallel), t => runTask(cfg, t, root, flag('agent')).catch(e => save(paths(t), { task: t, status: 'ERROR', error: String(e.message || e) })));
     const report = [`# Change analysis since ${since} (${groups.length} groups)`, ''];
     const top = [];
     results.forEach((r, i) => {
@@ -4504,7 +4537,7 @@ async function main(argv) {
   }
   // lc wait <wave...> [--settle] [--idle] [--steering [file]] [--any]: ONE blocking command that exits only when the
   // awaited final condition holds (or after a built-in 1800 s cap), printing a SHORT result so the caller needs no digest call.
-  if (cmd === 'wait' && (args.length !== 1 || flag('settle') || flag('idle') || flag('steering') || flag('any') || flag('max') || !fs.existsSync(path.join(fs.existsSync(path.resolve(args[0])) && fs.statSync(path.resolve(args[0])).isDirectory() ? path.resolve(args[0]) : path.dirname(path.resolve(args[0])), '.lc-run.json')))) {
+  if (cmd === 'wait' && (args.length !== 1 || (fs.existsSync(path.resolve(args[0])) && fs.statSync(path.resolve(args[0])).isFile() && /.md$/i.test(args[0])) || flag('settle') || flag('idle') || flag('steering') || flag('any') || flag('max') || !fs.existsSync(path.join(fs.existsSync(path.resolve(args[0])) && fs.statSync(path.resolve(args[0])).isDirectory() ? path.resolve(args[0]) : path.dirname(path.resolve(args[0])), '.lc-run.json')))) {
     const repo = repoRoot(path.resolve(flag('root', process.cwd())));
     const plain = args.length === 1 && !flag('settle') && !flag('idle') && !flag('steering') && !flag('any');
     const limit = +(flag('max') || flag('timeout') || 1800) * 1000, t0 = Date.now(), anyMode = !!flag('any');
@@ -4517,14 +4550,15 @@ async function main(argv) {
       const lcd = path.join(repo, '.lc');
       let hits = [];
       if (!/[\/]/.test(a)) { try { hits = fs.readdirSync(lcd).map(d => path.join(lcd, d, a)).filter(x => fs.existsSync(x) && fs.statSync(x).isDirectory()); } catch {} }
+      if (hits.length > 1) { const rr = v5.resolveWaveName(a, { cwd: process.cwd(), repo, session: typeof flag('session') === 'string' && flag('session') ? flag('session') : process.env.LC_SESSION || '' }); if (rr.path && fs.existsSync(rr.path) && hits.map(h => path.resolve(h)).includes(path.resolve(rr.path))) return { dir: rr.path }; }
       if (hits.length === 1) return { dir: hits[0] };
       const rel = x => path.relative(process.cwd(), x).split(path.sep).join('/');
-      return { err: hits.length ? `WAIT ERROR: wave name "${a}" is ambiguous; pass the folder: ${hits.map(x => 'lc wait ' + rel(x) + ' --settle').join('  or  ')}` : `WAIT ERROR: no wave folder "${a}" (looked in ${rel(t) || '.'} and .lc/*/${a}); pass the wave folder path, e.g. lc wait .lc/<job>/${a} --settle` };
+      return { err: hits.length ? `WAIT ERROR: wave name "${a}" is ambiguous (in ${hits.length} sessions); use the full path: ${hits.map(x => 'lc wait ' + rel(x) + ' --settle').join('  or  ')}  (or run from inside .lc/<session>/ or pass --session <name>)` : `WAIT ERROR: no wave folder "${a}" (looked in ${rel(t) || '.'} and .lc/*/${a}); pass the wave folder path, e.g. lc wait .lc/<job>/${a} --settle` };
     };
     for (const a of args) { const r = waveArg(a); if (r.err) { console.log(r.err); return 1; } }
-    const waves = args.map(a => { const target = waveArg(a).dir; const dir = fs.existsSync(target) && fs.statSync(target).isDirectory() ? target : path.dirname(target); return { dir, name: path.basename(dir), marker: path.join(dir, '.lc-run.json'), done: false, line: '' }; });
-    for (const w of waves) if (!fs.existsSync(w.dir) || !ws.waveTasks(w.dir).top.length) { console.log(`WAIT ERROR: no task files in ${w.dir}`); return 1; }
-    for (const w of waves) {
+    const waves = args.map(a => { const target = waveArg(a).dir; const only = fs.existsSync(target) && fs.statSync(target).isFile() ? target : null; const dir = fs.existsSync(target) && fs.statSync(target).isDirectory() ? target : path.dirname(target); return { dir, only, name: only ? path.basename(only, '.md') : path.basename(dir), marker: path.join(dir, '.lc-run.json'), done: false, line: '' }; });
+    for (const w of waves.filter(x => !x.only)) if (!fs.existsSync(w.dir) || !ws.waveTasks(w.dir).top.length) { console.log(`WAIT ERROR: no task files in ${w.dir}`); return 1; }
+    for (const w of waves.filter(x => !x.only)) {
       const st0 = ws.waveState(w.dir, { entries: coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries, repo });
       const anySub = ws.waveTasks(w.dir).sub.some(f => fs.existsSync(f.replace(/\.md$/i, '.result.json')));
       if (st0.why === 'not started' && !st0.detached && !st0.finished && !st0.running && !st0.queued && !anySub) { console.log('WAIT ERROR: wave not started; run it with lc run ' + path.relative(process.cwd(), w.dir).split(path.sep).join('/') + ' --settle'); return 1; }
@@ -4536,12 +4570,16 @@ async function main(argv) {
     const steer0 = steerAt();
     let idleSince = 0;
     const compact = (text, head) => { const L = String(text).split('\n'); const i = L.findIndex(l => /^FOR YOU/.test(l)); return [head || L[0], ...(i >= 0 ? L.slice(i) : [])].filter(Boolean).join(' | ').replace(/\s+/g, ' '); };
-    const cnt = w => { const c = {}; for (const t of ws.waveTasks(w.dir).top) { try { const r = JSON.parse(fs.readFileSync(paths(t).result, 'utf8')); c[r.status] = (c[r.status] || 0) + 1; } catch { c.MISSING = (c.MISSING || 0) + 1; } } return Object.entries(c).map(([k, v]) => `${v} ${k}`).join(' '); };
+    const cnt = w => { const c = {}; for (const t of ws.waveTasks(w.dir).top) { try { const r = JSON.parse(fs.readFileSync(paths(t).result, 'utf8')); const st = ws.effStatus(r); c[st] = (c[st] || 0) + 1; } catch { c.MISSING = (c.MISSING || 0) + 1; } } return Object.entries(c).map(([k, v]) => `${v} ${k}`).join(' '); };
     const settledOf = w => { try { return JSON.parse(fs.readFileSync(w.marker, 'utf8')); } catch { return null; } };
         for (;;) {
       const conds = [];
       for (const w of waves) {
-        if (!w.done) {
+        if (!w.done && w.only) {
+          // a single task file: wait for just that task's result (before, the whole wave dir was awaited)
+          let r = null; try { r = JSON.parse(fs.readFileSync(paths(w.only).result, 'utf8')); } catch {}
+          if (r) { w.done = true; w.line = `${w.name}: ${ws.effStatus(r) || 'done'}`; } else w.line = `${w.name}: waiting for this task's result`;
+        } else if (!w.done) {
           const st = ws.waveState(w.dir, { entries: coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries, repo, settle: !!flag('settle'), needsTriage: lv2.needsTriage });
           if (st.died) { w.done = true; w.line = `${w.name}: RUNNER DIED at ${st.finished}/${st.total} (log ${path.join(w.dir, '.lc-run.log')})`; }
           else if (st.done) {

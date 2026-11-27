@@ -487,9 +487,102 @@
     "loop": {
       "group": "Loop",
       "label": "Loop version",
-      "help": "The loop version to use (v4, v3, or v2).",
+      "help": "The loop version to use (v5 lean, v4, v3, or v2).",
       "type": "enum",
-      "options": ["v4", "v3", "v2"]
+      "options": ["v5", "v4", "v3", "v2"]
+    },
+    "loopV5.writerMaxTokens": {
+      "group": "Loop",
+      "label": "Writer max tokens",
+      "help": "Maximum tokens for the single v5 writer.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV5.writerExploreCalls": {
+      "group": "Loop",
+      "label": "Writer reads",
+      "help": "How many repo reads the v5 writer may make.",
+      "type": "int"
+    },
+    "loopV5.graceReads": {
+      "group": "Loop",
+      "label": "Grace reads",
+      "help": "Tool calls in a closing answer that are served as reads instead of failing.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV5.temperature": {
+      "group": "Loop",
+      "label": "Writer temperature",
+      "help": "Sampling temperature of the v5 writer.",
+      "type": "number",
+      "advanced": true
+    },
+    "loopV5.fixRounds": {
+      "group": "Loop",
+      "label": "Own fix rounds",
+      "help": "Writer fix rounds after failing checks.",
+      "type": "int"
+    },
+    "loopV5.maxChainTokens": {
+      "group": "Loop",
+      "label": "Chain token budget",
+      "help": "Local token budget per v5 task.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV5.maxAttempts": {
+      "group": "Loop",
+      "label": "Max attempts",
+      "help": "Repeated failures before a task stops.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV5.cards": {
+      "group": "Loop",
+      "label": "Knowledge cards",
+      "help": "Attach repo knowledge cards from .lc/know/ by path.",
+      "type": "bool"
+    },
+    "loopV5.cardsMaxChars": {
+      "group": "Loop",
+      "label": "Card size limit",
+      "help": "Maximum characters of attached cards.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV5.haikuGroup": {
+      "group": "Loop",
+      "label": "Checker group pass",
+      "help": "One checker pass per group of diffs that reviews and edits drafts.",
+      "type": "bool"
+    },
+    "loopV5.groupMax": {
+      "group": "Loop",
+      "label": "Group size",
+      "help": "Maximum tasks per checker group.",
+      "type": "int"
+    },
+    "loopV5.groupWindowSec": {
+      "group": "Loop",
+      "label": "Group window",
+      "help": "Seconds finished tasks wait to be batched into one checker pass (no wave barrier).",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV5.groupTimeoutSec": {
+      "group": "Loop",
+      "label": "Group timeout",
+      "help": "Seconds allowed for one checker group pass.",
+      "type": "int",
+      "advanced": true
+    },
+    "loopV5.groupMaxDiffChars": {
+      "group": "Loop",
+      "label": "Group diff limit",
+      "help": "Maximum diff characters sent to a checker group.",
+      "type": "int",
+      "advanced": true
     },
     "loopV4.candidates": {
       "group": "Loop",

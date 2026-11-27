@@ -12,7 +12,7 @@ export function resolveAgent(role, cfg) {
 }
 
 // Build CLI args for the specified harness and tools mode
-export function buildArgs({ harness, model, tools, commands }) {
+export function buildArgs({ harness, model, tools, commands, maxTurns, maxBudgetUsd }) {
   if (harness === 'claude-code') {
     if (tools === 'none') {
       return ['-p', '--model', model, '--output-format', 'json'];
@@ -23,7 +23,8 @@ export function buildArgs({ harness, model, tools, commands }) {
       bash.push('Bash(npm run sim:*)', 'PowerShell(npm run sim:*)');
       return ['-p', '--model', model, '--output-format', 'json', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config',
         '--setting-sources', '', '--tools', verifierTools.join(','), '--allowedTools', ...['Read', 'Edit', 'Write', 'Glob', 'Grep', ...bash],
-        '--disallowedTools', 'WebFetch', 'WebSearch', 'Task'];
+        '--disallowedTools', 'WebFetch', 'WebSearch', 'Task',
+        ...(maxTurns > 0 ? ['--max-turns', String(maxTurns)] : []), ...(maxBudgetUsd > 0 ? ['--max-budget-usd', String(maxBudgetUsd)] : [])];
     } else if (tools === 'research') {
       // Cloud tier only (never the local model): web search/fetch, no file, shell or subagent tools.
       return ['-p', '--model', model, '--output-format', 'json', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config',
@@ -51,7 +52,8 @@ export function parseOutput(harness, stdout, lastMessage) {
     try {
       const j = JSON.parse(text);
       return {
-        ok: !j.is_error,
+        ok: !j.is_error || /^error_max/.test(String(j.subtype || '')),
+        capped: /^error_max/.test(String(j.subtype || '')) ? String(j.subtype) : '',
         text: j.result ?? '',
         usage: {
           input: j.usage?.input_tokens ?? 0,
@@ -119,7 +121,7 @@ export function parseOutput(harness, stdout, lastMessage) {
 }
 
 // Run an agent via the harness CLI
-export async function runAgent({ role = 'checker', prompt, cwd, model, timeoutMs = 180000, tools = 'none', commands = [], harness }) {
+export async function runAgent({ role = 'checker', prompt, cwd, model, timeoutMs = 180000, tools = 'none', commands = [], harness, maxTurns, maxBudgetUsd }) {
   const resolved = harness ? { harness, model: model || resolveAgent(role).model } : resolveAgent(role);
   const { harness: h, model: m } = resolved;
   if (!h || !m) {
@@ -127,7 +129,7 @@ export async function runAgent({ role = 'checker', prompt, cwd, model, timeoutMs
   }
   const binEnv = harness === 'claude-code' ? process.env.LC_AGENT_BIN_CLAUDE : process.env.LC_AGENT_BIN_CODEX;
   const bin = binEnv ? process.execPath : (harness === 'claude-code' ? 'claude' : 'codex');
-  const args = buildArgs({ harness: h, model: m, tools, commands });
+  const args = buildArgs({ harness: h, model: m, tools, commands, maxTurns, maxBudgetUsd });
   let outFile = null;
   if (h === 'codex') {
     outFile = path.join(os.tmpdir(), `lc-codex-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);

@@ -20,7 +20,7 @@ import * as ua from './uiaudit.mjs'; // copied next to this file in the VM kit
 // Self-contained (no lc imports): this file is copied into lc VMs, where vm/guest/drive.mjs runs it next to its own
 // node_modules. The model's browser runs ONLY there; lc never launches it on the host for the model.
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const BROWSER_DEFAULTS = { maxToolCalls: 80, maxOutputChars: 6000, actionTimeoutMs: 15000, viewport: '1280x720' };
+export const BROWSER_DEFAULTS = { maxToolCalls: 120, maxOutputChars: 6000, actionTimeoutMs: 15000, viewport: '1280x720' };
 const SAFE_SCHEMES = /^(data:|blob:|about:)/i;
 
 // The only origins a model-driven browser may load. Returns { origin, hostPort } or throws.

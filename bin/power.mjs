@@ -21,7 +21,7 @@ export const powerOpts = cfg => ({ ...POWER_DEFAULTS, ...(cfg?.power || {}) });
 
 const mins = (now, t) => (t ? (now - t) / 60000 : Infinity);
 
-// s: { now, serverUp, tasks, lastTaskAt, lastChatAt, claudeShells, lastCpuBusyAt, lastGpuBusyAt, userIdleMin, vmsRunning, lcVmsRunning }
+// s: { now, serverUp, tasks, lastTaskAt, lastChatAt, claudeShells, lastCpuBusyAt, lastGpuBusyAt, userIdleMin, vmsRunning, lcVmsRunning, leasedVms }
 // vmsRunning may be null (not queried yet); sleep needs it known. Other programs (games, browsers, Discord, Task
 // Manager) only count through CPU or GPU load: idle ones, even ones holding a Windows keep-awake request, do not block
 // sleep. lastGpuBusyAt is absent/null when no NVIDIA GPU can be read; that never blocks sleep.
@@ -36,7 +36,9 @@ export function decide(s, o) {
   // lc VMs are stopped (not destroyed) once neither tasks nor chats have touched anything for the idle window.
   const quietEnough = taskIdle >= o.serverIdleMin && !working;
   if (quietEnough) out.wantVmInfo = true;
-  if (quietEnough && s.lcVmsRunning > 0) out.stopLcVms = true;
+  // A VM that holds an active lease belongs to a running lead: never stop it under that lead (2026-11-26).
+  if (quietEnough && s.lcVmsRunning > 0 && !(s.leasedVms > 0)) out.stopLcVms = true;
+  if (quietEnough && s.lcVmsRunning > 0 && s.leasedVms > 0) out.why.push(`${s.leasedVms} lc VM lease(s) active: VMs kept running`);
   const blockers = [];
   if (!o.sleepWhenIdle) blockers.push('sleepWhenIdle off');
   if (s.serverUp && !out.stopServer) blockers.push('local model in use');

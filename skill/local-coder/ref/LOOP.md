@@ -1,4 +1,31 @@
-# The lc task loop (v4 default, v3 / v2 rollback) and the rule library
+# The lc task loop (v5 lean; v4 / v3 / v2 selectable) and the rule library
+
+## Loop v5 "lean" (`--loop v5` or config `"loop": "v5"`; switch back: `--loop v4` / `"loop": "v4"`)
+Per task: ONE local writer with LEEWAY (goal + files/regions + done-when, its native tool loop, up to ~30 reads, repo knowledge
+cards attached by file path from `<repo>/.lc/know/`: GAME.md + one card per large section) -> the task's checks in a scratch copy
+(typecheck counts only NEW errors) -> at most ONE writer fix round on failing checks. No second candidate, no local reviewer,
+no judge, no citer. Then, after the batch, ONE {{CHECKER}} group pass per group of related diffs (one wave folder, <= 5 tasks): {{CHECKER}}
+sees all drafts applied together, reviews AND EDITS them (repair, never reject: a failing draft is the starting point), re-runs
+the checks and writes one verdict per task (PASS = draft right, FIXED = {{CHECKER}} edited, ESCALATE = could not settle). You (the
+Sonnet lead) edit/integrate only what {{CHECKER}} could not settle; you see one line per task (`PASS applied ... v5, haiku FIXED` or
+`ESCALATE: <why>`) and the ESCALATE note, which now includes the FAILING CHECK OUTPUT.
+- Brief = WHAT and WHERE, not HOW (ref/BRIEFS.md): goal, files/regions, done-when, optional `## Review` (2-3 sentences of pass
+  criteria for the {{CHECKER}} group pass). Bigger tasks are fine (one module or feature slice). `small:`, `careful:`, `tiny:`, `think:` and
+  candidate/judge tuning no longer exist in v5 (ignored); `attempts: N` (default 3) still stops repeated failures.
+- Intent for Haiku (optional, cheap): write `<wave>/INTENT.md` (<= ~15 lines, no code: the plan of the wave, WHY each task exists,
+  what good and bad results look like, known pitfalls; attached to the group prompt, cut at ~2500 chars; not run as a task).
+  A `## Why` section in a task file (1-3 lines) goes to Haiku with that task (the writer sees it too). Haiku then judges
+  drafts against the purpose and says "intent unclear" in its verdict when it is. Front matter `haiku: skip` sends that task's
+  draft straight to you (digest `haiku skipped`): use it for central wiring / entry-point files, persistence or state-shape changes and interfaces other tasks depend on, which you settle yourself.
+- Knobs (config `loopV5`): writerExploreCalls 30, graceReads 6 (tool-call markup in a closing answer is answered by serving the
+  read, never NO_EDITS), fixRounds 1, cards on, haikuGroup on, groupMax 5.
+- Browser tasks: at most ONE browser task machine-wide while coder tasks wait; with only browser tasks queued, one per free VM
+  (a VM runs one browser task at a time). `lc run w1` resolves a bare wave name inside the caller's session folder (cwd under
+  .lc/<session>/, `--session`, LC_SESSION); ambiguity is an error, never a guess.
+- Files: bin/loopv5.mjs (pure helpers), bin/chainv5.mjs (chain + group pass), prompts/coder-v5.md, skill/local-coder/HAIKU-GROUP.md,
+  test/loopv5.test.mjs. Per-task result has `v5: {state, fixRounds, haiku: {verdict, note, group}}`.
+
+# Loop v4 (selectable with `--loop v4`; was the default until 2026-11-26), v3 / v2 rollback, and the rule library
 
 ## Loop v4 (`"loop": "v4"`; per task, inside ONE `lc run` process)
 2 local writer candidates (1 for `small: true` or when the slot queue is busy, 3 on a re-run) -> checks in a

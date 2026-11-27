@@ -197,7 +197,7 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
-| browser.maxToolCalls | 80 | integer | The maximum number of tool calls allowed in browser testing |
+| browser.maxToolCalls | 120 | integer | The maximum number of tool calls allowed in browser testing |
 | browser.maxOutputChars | 6000 | integer | The maximum number of characters in browser testing output |
 | browser.actionTimeoutMs | 15000 | integer | The timeout in milliseconds for browser actions |
 | browser.viewport | 1280x720 | string | The viewport size for browser testing |

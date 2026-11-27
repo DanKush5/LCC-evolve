@@ -89,12 +89,22 @@ export function grantable(entries, cap, share, adm) {
   const age = e => Date.parse(e.chain || e.enq) || 0;
   const queued = entries.filter(e => e.state === 'queued').sort((a, b) => age(a) - age(b) || a.seq - b.seq);
   const out = [];
+  // Browser scheduling (loop v5, T2): a ticket with kind 'browser' (browsertest in a leased VM) never takes more than ONE slot machine-wide while
+  // coder tasks wait; when only browser tasks are queued, more may run, at most one per VM (a VM runs one browser task at a time).
+  const isBr = e => e.kind === 'browser';
+  const coderWaiting = queued.some(e => !isBr(e));
+  let brRunning = running.filter(isBr).length;
+  const vmBusy = new Set(running.filter(e => isBr(e) && e.vm).map(e => e.vm));
   // dynamic fair share: with N agents on the machine nobody is held below ceil(cap/N) (4 leads on 6 slots keep 1-2 each,
   // 2 agents 3 each; the configured share is the upper limit); a lone agent (nobody else waiting) fills every slot.
   const nAgents = new Set(entries.map(e => e.agent)).size;
   share = Math.min(share, Math.max(1, Math.ceil(cap / Math.max(1, nAgents))));
   for (const e of queued) {
     if (free <= 0) break;
+    if (isBr(e)) {
+      if (coderWaiting && brRunning >= 1) continue;
+      if (e.vm && vmBusy.has(e.vm)) continue;
+    }
     // work-conserving fair share: over its share an agent is held back only while the OTHER agents' waiting tickets
     // could use the free slots; spare slots nobody else can fill go to whoever has work (no idle GPU slots)
     const othersNeed = queued.filter(o => o.agent !== e.agent && !out.includes(o.id)).length;
@@ -102,6 +112,7 @@ export function grantable(entries, cap, share, adm) {
     if (adm && nrun > 0 && used + adm.reserve > adm.budget) break; // FIFO: do not let smaller later tasks overtake
     if (adm) { used += adm.reserve; nrun++; }
     out.push(e.id); per[e.agent] = (per[e.agent] || 0) + 1; free--;
+    if (isBr(e)) { brRunning++; if (e.vm) vmBusy.add(e.vm); }
   }
   return out;
 }

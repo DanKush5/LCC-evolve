@@ -20,7 +20,7 @@ copy of the repo. Code: `bin/fleet.mjs` (orchestrator side), `bin/worker.mjs` (d
   or you press STOP mid-answer, only that one request is lost: it is re-sent to another PC and the task continues.
 - **Capacity follows the PCs that are up.** The task cap and KV budget are the sum over usable PCs. With 0 up, tasks
   wait in the queue; they do not fail.
-- **CPU jobs run on the desktops.** `lc sh -- "npm run test:mechanics"` syncs the working tree (git-visible files only,
+- **CPU jobs run on the desktops.** `lc sh -- "<project test command>"` syncs the working tree (git-visible files only,
   by content hash, so only changed files travel) to the best awake worker. There it runs `npm ci` when
   `package-lock.json` changed, runs the command at below-normal priority, and prints the usual summary (`exit 0 on
   gpu1, ...`). Files the job wrote are listed, not copied back; fetch them with `--pull path[,path]`. `--junit`

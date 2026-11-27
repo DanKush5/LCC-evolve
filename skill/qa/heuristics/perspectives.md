@@ -11,7 +11,7 @@ SFDPOT product elements, Nielsen's usability heuristics, WCAG 2.2), condensed in
 | Power user | Can I do it fast, repeat it, undo it? What happens with lots of data / late game? |
 | Phone user (390x844, touch) | Does everything fit, scroll, tap (>= 40px)? No hover/right-click-only actions? |
 | Careless user | Double taps, back in the middle, wrong input, closing at the wrong moment. |
-| Impatient user | Skips tutorials, spams end-turn, never reads popups. |
+| Impatient user | Skips onboarding, spams the main action, never reads popups. |
 | Accessibility user | Names on controls, contrast, text size, keyboard path, no colour-only meaning. |
 | Operator/admin | Install, update, rollback, logs, config, permissions, uninstall leaves nothing behind. |
 | Attacker (normal account) | What can I read, write, start or change that I should not? What leaks? |

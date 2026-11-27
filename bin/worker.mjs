@@ -9,6 +9,7 @@
 // and contain no shell chaining; synced paths are checked to stay inside the workspace. A holder of the key can
 // still run repo code here (npm scripts run arbitrary code) - so bind to the LAN/Tailscale address, allow only the
 // orchestrator in the firewall, and keep the key file private (FLEET.md "Security").
+import './nowindow.mjs'; // hidden child windows + this node on PATH for job commands (node/npm by name)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

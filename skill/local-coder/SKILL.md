@@ -34,7 +34,7 @@ You are the ORCHESTRATOR and the only one who sees the project. The worker is a 
 
 ## If you need X, read Y
 - Slicing, task front matter, brief template, brief lint, schema excerpts, `lc plan`: ref/BRIEFS.md
-- What happens inside a task (candidates, review rounds, judge, {{CHECKER}}, ESCALATE notes) and the rule library: ref/LOOP.md
+- What happens inside a task (v5: one writer, own checks, one {{CHECKER}} group pass that edits; v4: candidates, review rounds, judge, {{CHECKER}}, ESCALATE notes) and the rule library: ref/LOOP.md
 - A digest, not-OK statuses, review/triage, reply/fix, retries, apply refusals, balance-gate knock-ons: ref/WAVES.md
 - Claims, the workboard, big files, `#region` labels: ref/REGIONS.md
 - Commands and flags, waiting syntax, queue/load, server/watch, `lc know`, repo memory: ref/LC-COMMANDS.md

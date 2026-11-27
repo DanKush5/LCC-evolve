@@ -27,4 +27,4 @@ Prompts live in `prompts/<name>.md` (loop tuner territory).
 - Before `lc apply` of a task that REPLACES old behaviour run `lc changes --analyze`.
 - After applying run the "Done when" command at once (`lc sh --explain -- "<focused cmd>"`, background). Type errors in applied code go to reply/fixer, not your hands.
 - A change to shared economy/behaviour formulas can break a long-campaign balance band by knock-on: run the mechanics gate after EACH such change; on failure re-run with only that change undone before tuning.
-- Sims: run the baseline ONCE and record it in HANDOFF; one sim per `lc sh` call; verify names with `npm run sim` first. `test:mechanics`, full suites, release builds, browser runs are the architect's (leads run focused checks only).
+- Sims: run the baseline ONCE and record it in HANDOFF; one sim per `lc sh` call; verify test names with the project runner first. the full regression gate, full suites, release builds, browser runs are the architect's (leads run focused checks only).

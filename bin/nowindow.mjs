@@ -26,3 +26,15 @@ if (process.platform === 'win32' && !cp.__lcWindowsHidden) {
   cp.__lcWindowsHidden = true;
   syncBuiltinESMExports();
 }
+
+// Every child lc starts can find the node that runs lc: checks like `node check.mjs` / `npm run typecheck` and lead
+// commands call `node` by name, and node is often not on the user PATH (e.g. a conda env), which made
+// e2e tests and fleet jobs fail with "node missing". Prepend lc's own node directory once per process.
+import path from 'node:path';
+export function withNodeOnPath(envPath, execPath = process.execPath, sep = path.delimiter) {
+  const dir = path.dirname(execPath);
+  const parts = String(envPath || '').split(sep).filter(Boolean);
+  const norm = p => path.resolve(p).toLowerCase(); // resolve drops trailing separators
+  return parts.some(p => norm(p) === norm(dir)) ? String(envPath || '') : [dir, ...parts].join(sep);
+}
+process.env.PATH = withNodeOnPath(process.env.PATH);

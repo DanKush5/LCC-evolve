@@ -55,7 +55,7 @@ lc fleet test
 
 Then a CPU job. It should pick pc5070, because it has the higher `rank`:
 ```powershell
-cd "C:\Git Repos\Crown-Hearth"
+cd "C:/path/to/repo"
 lc sh -- "npm run typecheck"
 ```
 The first run syncs the repo and runs `npm ci` there (~1 min). It ends with `exit 0 on pc5070`.
@@ -73,7 +73,7 @@ The first run syncs the repo and runs `npm ci` there (~1 min). It ends with `exi
     priority; sharing resumes 3 min after the game closes.
   - Click **AI worker - resume sharing** when done (after a manual STOP).
 - You can still run Claude here for things that must happen on this PC, like test VMs (`lc vm`). Do not edit the
-  Crown-Hearth repo here any more. The laptop's copy is the real one now. If you want a copy on this PC, `git pull`
+  <your repo> repo here any more. The laptop's copy is the real one now. If you want a copy on this PC, `git pull`
   before reading it.
 
 **Done when:** the laptop's `lc fleet status` shows both PCs up and the typecheck ran `on pc5070`.

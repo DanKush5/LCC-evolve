@@ -18,7 +18,7 @@ A finding moves to `verified` only when, in THIS wave:
 | Claim | Required evidence |
 |---|---|
 | UI bug fixed | its `qa-checks/<id>.json` fails before the fix and passes after (browsertest with `with:` or lc browse) |
-| Logic bug fixed | the new/changed test fails on the old code and passes now; project gate green (e.g. `npm run test:mechanics`, typecheck) |
+| Logic bug fixed | the new/changed test fails on the old code and passes now; project gate green (e.g. the project regression gate, typecheck) |
 | Balance fixed | the sim band that showed it is back inside, other bands unchanged |
 | Leak fixed | the canary sweep that hit now shows no hit at that place |
 | Permission fixed | the permission tool output line now shows the restricted ACL |

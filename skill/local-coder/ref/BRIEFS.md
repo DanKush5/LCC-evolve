@@ -3,7 +3,7 @@
 Read this when you slice work into local tasks or write/lint a task brief. The worker (~35B MoE, 3B active) writes solid code from a precise spec and gets confused by vague, sprawling or multi-concern tasks. It cannot run commands or ask questions; it answers with SEARCH/REPLACE blocks that `lc` stages as diffs. Ambiguity becomes confident wrong code, so the brief carries every decision.
 
 ## Sizing
-- One task = one deliverable, ~200-500 changed lines including tests (one module, one feature slice across 2-4 files, the tests of one module, one refactor step). TOO BIG: 600+ lines, > ~5 files, two goals, or on TRUNCATED/anchor failure: split along seams (types/data, core logic, wiring/UI, tests). TOO SMALL: under ~100 lines: fold into a neighbour. A list of findings = ONE wave, one task per file group. Inside one huge file split by region (REGIONS.md).
+- One task = one deliverable, ~200-500 changed lines including tests (one module, one feature slice across 2-4 files, the tests of one module, one refactor step). TOO BIG: 600+ lines, > ~5 files, two goals, or on TRUNCATED/anchor failure: split along seams (types/data, core logic, wiring/UI, tests). TOO SMALL: under ~100 lines (always under ~30): fold into a neighbour or do it directly. A list of findings = ONE wave, one task per file group. Inside one huge file split by region (REGIONS.md).
 - Single orchestrator: use the local model when the work splits into 3+ tasks or code is expected >= ~2x the brief; always delegate unit tests, new modules, boilerplate, tables, repetitive edits, hard fixes (fixer, think on); do 1-5 line fixes yourself. Leads delegate everything but glue.
 - Bad: redesign goals; workers reading huge legacy files (put the contract in "Fixed", say "do NOT read <old file>", `@include` the region); 300+ new lines in one file; dependent tasks in one wave; tasks that touch the same lines.
 - Roles: tester tasks are separate (`allow:` only test files).
@@ -14,15 +14,15 @@ Read this when you slice work into local tasks or write/lint a task brief. The w
 - `check: +<cmd>` adds a focused check, `check: <cmd>; <cmd>` replaces, `check: off` skips. `think: on|off|auto`: on for edge-case logic, algorithms, balance math, async/state, bug fixes, refactors, reviews; off for mechanical edits, boilerplate, tables, renames, tests with literal values.
 - `explore: on|off` (default on): read-only list_dir/read_file/grep over this repo (never secrets, `.git`, `.lc`, node_modules); off only when the brief holds the whole context. Files over ~600 lines cannot be read from the top: name the function/section.
 
-Body = 20-50 line PLAN: goal, build order, APIs to reuse, data flow, "Fixed" interfaces (names, signatures, shapes other code depends on), "Use / look at", "Done when" with a runnable `npm run ...` line. Plan level: pieces and responsibilities, edge cases that matter; helper names and style are the worker's. Point, do not paste: name files AND functions (`@include BigFile.ts#<label>` or `@include path:a-b` only for one exact region); never pasted code, never "see previous task" (each task stands alone).
+Body (loop v5: say WHAT and WHERE, not HOW; the writer has leeway and reads the repo itself; knowledge cards in <repo>/.lc/know/ carry house rules) = goal + files/regions + done-when, 5-20 lines, "Fixed" only for interfaces others depend on; no step plans, code shapes or schema excerpts. Older v4 plan style (goal, build order, APIs to reuse, data flow, "Fixed" interfaces (names, signatures, shapes other code depends on), "Use / look at", "Done when" with a runnable `npm run ...` line. Plan level: pieces and responsibilities, edge cases that matter; helper names and style are the worker's. Point, do not paste: name files AND functions (`@include BigFile.ts#<label>` or `@include path:a-b` only for one exact region); never pasted code, never "see previous task" (each task stands alone).
 ```
 ---
 role: coder
 allow: src/net/retry.ts, src/net/client.ts
-check: +npm run sim retry
+check: +<focused test command> retry
 ---
 # Retry with backoff
-## Goal / ## Plan (numbered, files and functions) / ## Fixed / ## Use / look at / ## Review (2-3 sentence pass criteria for the local reviewer and judge, ref/LOOP.md) / ## Done when
+## Goal / ## Plan (numbered, files and functions) / ## Fixed / ## Use / look at / ## Review (2-3 sentence pass criteria for the checker group pass, ref/LOOP.md) / ## Done when
 ```
 
 ## Rules that matter

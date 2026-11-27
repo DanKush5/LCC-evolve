@@ -138,8 +138,20 @@ export function tolerantApply(root, blocks, whole, allow, deps) {
 }
 
 // ---------- scratch copy of the working tree ----------
-// Tracked + untracked-not-ignored files are copied (about 5 MB for Crown-Hearth); `link` folders are junctions to the original
+// Tracked + untracked-not-ignored files are copied (about 5 MB for a game repo); `link` folders are junctions to the original
 // (read-only use: node_modules, assets). The original content of every copied file is kept in memory to diff against later.
+// Wave task folders (any run, anywhere in the repo, even outside .lc/) are never copied into a scratch tree: a `*.work` directory, or a directory that
+// holds `*.result.json` / INTENT.md / STEERING.md. Their staged copies would otherwise be picked up by the project typecheck (false ESCALATEs).
+export function taskFolders(rels) {
+  const dirs = new Set();
+  for (const r0 of rels) {
+    const rel = r0.split('\\').join('/'), parts = rel.split('/');
+    for (let i = 0; i < parts.length - 1; i++) if (/\.work$/.test(parts[i])) dirs.add(parts.slice(0, i + 1).join('/'));
+    if (/(^|\/)(INTENT\.md|STEERING\.md)$/.test(rel) || /\.result\.json$/.test(rel)) { if (parts.length > 1) dirs.add(parts.slice(0, -1).join('/')); }
+  }
+  return dirs;
+}
+export const inTaskFolder = (rel, dirs) => { for (const d of dirs) if (rel === d || rel.startsWith(d + '/')) return true; return false; };
 export function makeScratch(root, dest, o = {}) {
   const opts = { ...V3_DEFAULTS, ...o };
   const exRe = opts.exclude.map(s => new RegExp(s));
@@ -147,10 +159,12 @@ export function makeScratch(root, dest, o = {}) {
   fs.mkdirSync(dest, { recursive: true });
   const r = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
   const rels = r.status === 0 ? r.stdout.split('\0').filter(Boolean) : walkFiles(root, '', exRe);
+  const skipDirs = taskFolders(rels);
   const orig = new Map();
   const links = (opts.link || []).filter(l => fs.existsSync(path.join(root, l)));
   for (const rel0 of rels) {
     const rel = rel0.replace(/\\/g, '/');
+    if (inTaskFolder(rel, skipDirs)) continue;
     if (exRe.some(re => re.test(rel)) || links.some(l => rel === l || rel.startsWith(l + '/'))) continue;
     const src = path.join(root, rel);
     let buf; try { const st = fs.lstatSync(src); if (!st.isFile()) continue; buf = fs.readFileSync(src); } catch { continue; }
@@ -306,12 +320,13 @@ export function haikuArgs(o) {
   bash.push('Bash(npm run sim:*)', 'PowerShell(npm run sim:*)');
   return ['-p', '--model', o.model || 'haiku', '--output-format', 'json', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config',
     '--setting-sources', '', '--tools', tools.join(','), '--allowedTools', ...['Read', 'Edit', 'Write', 'Glob', 'Grep', ...bash],
-    '--disallowedTools', 'WebFetch', 'WebSearch', 'Task'];
+    '--disallowedTools', 'WebFetch', 'WebSearch', 'Task',
+    ...(o.maxTurns > 0 ? ['--max-turns', String(o.maxTurns)] : []), ...(o.maxBudgetUsd > 0 ? ['--max-budget-usd', String(o.maxBudgetUsd)] : [])];
 }
 export async function callVerifier(prompt, o) {
   if (runner) return runner(prompt, o);
   const { runAgent } = await import('./agentcli.mjs');
-  return runAgent({ role: 'checker', harness: 'claude-code', prompt, cwd: o.cwd, model: o.model || 'haiku', timeoutMs: (o.timeoutSec || 600) * 1000, tools: 'verifier', commands: o.commands });
+  return runAgent({ role: 'checker', harness: 'claude-code', prompt, cwd: o.cwd, model: o.model || 'haiku', timeoutMs: (o.timeoutSec || 600) * 1000, tools: 'verifier', commands: o.commands, maxTurns: o.maxTurns, maxBudgetUsd: o.maxBudgetUsd });
 }
 
 // ---------- check helpers ----------

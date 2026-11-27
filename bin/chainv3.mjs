@@ -51,7 +51,7 @@ export async function runChecks(D, P, S, commands) {
     const r = await P.checkSem.run(() => v3.runShell(c, S.dir, P.o.checkTimeoutSec));
     if (r.exit === 0) { res.push({ command: c, verdict: 'PASS', exit: 0, seconds: r.seconds, detail: '', tailOut: '' }); continue; }
     if (!v3.isTypecheck(c) && isAbsoluteCheck(c, S, P)) {
-      res.push({ command: c, verdict: 'FAIL', exit: r.exit, seconds: r.seconds, detail: `exit ${r.exit} (${isNewFileCheck(c, S) ? 'the check runs a NEW file: judged absolutely, not against the base tree' : 'a Done-when command of the brief must exit 0'}):\n` + v3.tail(r.out, 1400) });
+      res.push({ command: c, verdict: 'FAIL', exit: r.exit, seconds: r.seconds, detail: `exit ${r.exit} (${isNewFileCheck(c, S) ? 'the check runs a NEW file: judged absolutely, not against the base tree' : 'a Done-when command of the brief must exit 0'}):\n` + v3.tail(r.out, 4000) });
       continue;
     }
     const b = await baseRun(P, c);

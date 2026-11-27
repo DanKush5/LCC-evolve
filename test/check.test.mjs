@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { regionsOf, findRegion, sectionNeeds, markersOnly, sectionList, trimCheckOutput, newErrorLines, normErrLine,
   checkCommands, autofixText, makeReplyTask, makeExploreTools, buildFileIndex } from '../bin/lc.mjs';
 
@@ -221,7 +222,7 @@ test('check batching: key is order-free, claimBatch takes only compatible disjoi
   assert.notEqual(checkKey('b', { 'a.ts': '1' }, 'tc'), checkKey('b', { 'a.ts': '2' }, 'tc'));
   const crypto = await import('node:crypto');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lcbatch-'));
-  const HOME = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..');
+  const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const dir = path.join(HOME, 'state', 'checkbatch', crypto.createHash('sha1').update(path.resolve(root).toLowerCase()).digest('hex').slice(0, 12));
   const req = (id, rels, command = 'tc', baseHash = 'B') => {
     for (const r of rels) { fs.mkdirSync(path.dirname(path.join(dir, id, r)), { recursive: true }); fs.writeFileSync(path.join(dir, id, r), id); }

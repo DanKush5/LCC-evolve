@@ -41,6 +41,12 @@ export function auditPath(home) { fs.mkdirSync(path.join(home, 'state'), { recur
 export function leasePath(home) { return path.join(home, 'state', 'vm-leases.json'); }
 export function readLeases(home) { try { return JSON.parse(fs.readFileSync(leasePath(home), 'utf8')); } catch { return {}; } }
 export function writeLeases(home, l) { fs.mkdirSync(path.dirname(leasePath(home)), { recursive: true }); fs.writeFileSync(leasePath(home), JSON.stringify(l, null, 2)); }
+// Returns a function that puts the lease of VM `name` back if it existed when this was called and has vanished since
+// (start/prep/reset/auto-start must never drop a lease). Synchronous, so it is safe in an exit handler.
+export function keepLease(home, name) {
+  const before = readLeases(home)[name];
+  return () => { if (!before) return; try { const l = readLeases(home); if (!l[name]) { l[name] = before; writeLeases(home, l); } } catch {} };
+}
 export function leaseOk(home, name, agent, ttlMin = VM_DEFAULTS.leaseTtlMin) {
   const l = readLeases(home)[name];
   return !!l && l.agent === agent && Date.now() - Date.parse(l.since) < ttlMin * 60000;

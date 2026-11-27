@@ -11,7 +11,11 @@ const norm = p => path.resolve(String(p)).replace(/\\/g, '/').toLowerCase();
 // task files only: not worker outputs and not ESCALATE notes (<task>.v3note.md), which have no result.json and made
 // `lc wait --settle` hang until its 30-min cap after any escalation (2026-11-22)
 export const NOT_TASK_MD = /\.(out|v\dnote|note)\.md$/i;
-const isTaskMd = f => /\.md$/i.test(f) && !NOT_TASK_MD.test(f);
+// INTENT.md (the lead's wave intent, read by the checker group pass) and STEERING.md are wave files, not tasks
+export const NOT_TASK_NAME = /^(INTENT|STEERING)\.md$/i;
+export const isTaskMd = f => /\.md$/i.test(f) && !NOT_TASK_MD.test(f) && !NOT_TASK_NAME.test(path.basename(f));
+// display status: a writer that answered "NOTHING TO CHANGE" is NOOP even in a plain (non-v5) result, never NO_EDITS
+export const effStatus = r => (r && r.status === 'NO_EDITS' && r.noop ? 'NOOP' : (r && r.status) || '');
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const mtime = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 const resultOf = f => f.replace(/\.md$/i, '.result.json');
@@ -61,6 +65,12 @@ export function waveState(dir, opts = {}) {
   if (inQueue.length) return out(false, `${run} running, ${queued} queued`);
   if (finished < top.length) {
     if (phase && !phaseAlive) return out(true, 'RUNNER DIED', { died: true });
+    // some tasks finished, the rest left no result and nothing is running, queued or alive for STALE_MS: they died without writing
+    // one: count them done so the caller sees MISSING and can re-run
+    if (finished && !(opts.noStale)) {
+      const newest = Math.max(...[dir, ...results.map(x => resultOf(x.f))].map(mtime));
+      if (now - newest >= (opts.staleSec ?? 300) * 1000) return out(true, 'tasks never produced a result', { stale: true });
+    }
     return out(false, finished ? 'tasks missing results' : 'not started');
   }
   if (opts.settle) {

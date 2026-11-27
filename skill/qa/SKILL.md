@@ -18,6 +18,7 @@ tedious checks through CARDS (`qa-cards/`, `lc qa cards`); {{CHECKER}} takes car
 6. The local model only gets skills through tested cards. Non-commercial cards stay locked unless the architect sets
    `lc qa mode noncommercial` after the owner confirms the product is non-commercial.
 7. Small local context: PRODUCT.md <= 3000 chars, one charter / one screen per task, trimmed inputs.
+8. Browser scheduling (loop v5): at most ONE browsertest task machine-wide while coder tasks wait; with only browser tasks queued, one per free VM. Prefer scripted `lc browse` walks over LLM browsertest walkers.
 
 ## Which file do I read?
 - Architect starting a job: STRATEGY.md (then a profile in `profiles/`).

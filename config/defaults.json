@@ -74,7 +74,7 @@
     }
   },
   "browser": {
-    "maxToolCalls": 80,
+    "maxToolCalls": 120,
     "maxOutputChars": 6000,
     "actionTimeoutMs": 15000,
     "viewport": "1280x720"
@@ -237,6 +237,22 @@
     }
   },
   "loop": "v4",
+  "loopV5": {
+    "writerMaxTokens": 32000,
+    "writerExploreCalls": 30,
+    "graceReads": 6,
+    "temperature": 0.6,
+    "fixRounds": 1,
+    "maxChainTokens": 300000,
+    "maxAttempts": 3,
+    "cards": true,
+    "cardsMaxChars": 5000,
+    "haikuGroup": true,
+    "groupMax": 5,
+    "groupWindowSec": 60,
+    "groupTimeoutSec": 900,
+    "groupMaxDiffChars": 60000
+  },
   "loopV4": {
     "candidates": 2,
     "smallCandidates": 1,

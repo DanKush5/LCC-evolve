@@ -6,8 +6,8 @@ On the laptop:
 ```powershell
 lc fleet status            # both PCs up (or asleep with "WoL" shown)
 lc fleet test              # an "ok" line per PC that is up
-cd "C:\Git Repos\Crown-Hearth"
-lc sh -- "npm run test:mechanics"   # ends with "exit 0 on pc5070"
+cd "C:/path/to/repo"
+lc sh -- "<project test command>"   # ends with "exit 0 on pc5070"
 ```
 Then start Claude in the repo as usual (`claude`) and give it a small `lc` task. While it runs, `lc fleet status`
 shows `busy` on a desktop.

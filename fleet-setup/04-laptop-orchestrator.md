@@ -73,7 +73,7 @@ lid does nothing. On battery nothing changes.
 In **PowerShell** on the RTX 5070 PC (`E:` = the USB stick):
 1. Make sure everything in the repo is committed and pushed:
    ```powershell
-   cd "C:\Git Repos\Crown-Hearth"
+   cd "C:/path/to/repo"
    git status
    git push
    git remote get-url origin
@@ -119,15 +119,15 @@ Plug in the stick. In **PowerShell** on the laptop:
    ```
    Close PowerShell, open a new one.
 2. The repos, at the same paths as before (Claude's memory is filed by folder path, so a repo in another folder
-   would not find its memory). Clone Crown-Hearth and any other repo you work on, then put lc's memory back:
+   would not find its memory). Clone <your repo> and any other repo you work on, then put lc's memory back:
    ```powershell
    New-Item -ItemType Directory -Force "C:\Git Repos" | Out-Null
-   git clone <URL from Part 4 step 1> "C:\Git Repos\Crown-Hearth"
+   git clone <URL from Part 4 step 1> "C:/path/to/repo"
    Get-ChildItem E:\lc-transfer\repo-lc -Directory | ForEach-Object {
      if (Test-Path "C:\Git Repos\$($_.Name)") { robocopy $_.FullName "C:\Git Repos\$($_.Name)" /E /NFL /NDL }
      else { Write-Host "not cloned yet, skipped: $($_.Name)" }
    }
-   cd "C:\Git Repos\Crown-Hearth"
+   cd "C:/path/to/repo"
    npm install
    ```
    `npm install` is only for the rare local fallback; normal tests run on the desktops. If a repo was reported as

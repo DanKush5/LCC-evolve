@@ -8,6 +8,8 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as v4 from '../bin/loopv4.mjs';
+// tests run shell commands starting with `node`: make sure the node running the tests is on PATH
+{ const p = await import('node:path'); process.env.PATH = p.dirname(process.execPath) + p.delimiter + (process.env.PATH || ''); }
 
 const REAL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = p => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));

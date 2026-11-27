@@ -7,7 +7,7 @@ saves, performance. Security is minor (local-only game) unless there is multipla
 | Section | Main cards / tools | Depth |
 |---|---|---|
 | UI panels (one lead per ~15 panels) | screen-inventory -> explore-ui (desktop + 390x844), layout-audit, a11y-tree, repro-check | standard; deep for panels changed recently |
-| Core flows (new game, turn loop, save/load, menus, tutorial) | playtest (personas: first-time, impatient, phone), explore-ui | deep |
+| Core flows (new game, turn loop, save/load, menus, onboarding) | playtest (personas: first-time, impatient, phone), explore-ui | deep |
 | Balance & mechanics | project sims (headless) -> balance-read; property-style tests (tester role) for rule modules | standard |
 | Text & explainability | a11y-tree (placeholder/NaN text), sense-check on log lines, tooltips and event texts | standard |
 | Performance | browser frame time over N turns, memory growth; usually {{HARNESS}}/lead-run (`lc browse` evals), not a card | smoke |
@@ -34,5 +34,5 @@ wave (`tasksPerWave` tasks, see `lc capacity`), keep each task to one panel and 
 
 ## Project-specific additions
 Read the project's CLAUDE.md for its own rules (e.g. e.g. a web game: mobile-readiness rule, "explain everything",
-`npm run test:mechanics` gate, browser QA on the production preview, sims in `tools/sims/`). Put the never-rules
+the project regression gate gate, browser QA on the production preview, sims in `tools/sims/`). Put the never-rules
 into PRODUCT.md.

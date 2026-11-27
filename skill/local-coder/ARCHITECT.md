@@ -8,7 +8,7 @@ Use for big jobs: ~30+ local tasks, OR 3+ separable sections, OR multi-session w
 | 2 Section lead | {{LEAD}} sub-agent ({{LEAD_SPAWN}}; agent type `section-lead` where the harness has one) | plans, slices, briefs, runs `lc` waves, verifies, applies, reports (LEAD.md) | change interfaces or files outside its section |
 | 3 Worker | local model via `lc` | typing code, tests, first-pass reviews | anything else |
 
-**The loop:** each task is one chain inside `lc run`; leads and you see only final lines (`PASS applied +N/-M` / `ESCALATE: <reason>`). What the chain does (v4 candidates/review/judge, v3 {{CHECKER}} rollback) and the rule library: ref/LOOP.md. Spot-check PASS diffs with `lc changes --since <ref> <paths> --analyze`.
+**The loop:** each task is one chain inside `lc run`; leads and you see only final lines (`PASS applied +N/-M` / `ESCALATE: <reason>`). What the chain does (v5: one writer with leeway + own checks, then ONE {{CHECKER}} group pass that reviews AND EDITS the wave's drafts; briefs say WHAT and WHERE not HOW; give each repo .lc/know/ cards with front matter `paths:`; v4 candidates/review/judge, v3 {{CHECKER}} rollback) and the rule library: ref/LOOP.md. Spot-check PASS diffs with `lc changes --since <ref> <paths> --analyze`.
 
 ## HARD RULES
 1. You never write code, never read source or `bin/*.mjs` to learn it (`lc ask`/`lc where`/`lc outline`/`lc changes --analyze`), never edit lc/skill code mid-job (defects go to `.lc/<job>/TOOLING.md`). Context >120k: write `.lc/<job>/ARCHITECT.md` and hand off.
