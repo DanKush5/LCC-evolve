@@ -67,7 +67,7 @@ export function stage(D, taskFile, root, agent, meta, commands, info) {
     } : { verify: { pass: false, rounds: 1, fixRounds: info.v5?.fixRounds || 0, focus: 'lc checks', results: c3.ckBrief(chk) } }),
     v3: { verdict: status === 'OK' ? 'PASS' : status === 'NOOP' ? 'NOOP' : 'ESCALATE', note: status === 'OK' ? (note || '').slice(0, 800) : c3.formatNote(note).slice(0, 2200), noteFile: noteFile ? path.relative(path.dirname(taskFile), noteFile) : '', writerCalls: info.writerCalls || 0, writerTokens: info.tokens || 0, writerSeconds: info.writerSeconds || 0, fixRounds: info.v5?.fixRounds || 0,
       verifierRounds: hz.calls, form: info.form || 'none', haiku: { calls: hz.calls, turns: hz.turns, cost: +(+hz.cost).toFixed(5), ...(hz.usage || {}) }, checks: c3.ckBrief(chk).map(c => `${c.command} ${c.exit === 0 || c.preexisting ? 'ok' : 'FAIL'}`), log: info.log || [], outside: info.outside || [] },
-    v5: { draft: files.length > 0, ...info.v5 },
+    v5: { draft: files.length > 0, ...info.v5, ...(info.compact?.n ? { compact: info.compact } : {}) },
   };
   D.save(p, res);
   return res;
@@ -89,10 +89,10 @@ export async function runChain(D, cfg, taskFile, root, agent, P, opts = {}) {
   const waveDir = path.dirname(taskFile);
   const v5dir = path.join(waveDir, '.v5');
   fs.mkdirSync(v5dir, { recursive: true });
-  const log = [], lt = { tokens: 0, seconds: 0, calls: 0 };
-  const addL = r => { if (r) { lt.tokens += r.tokens || 0; lt.seconds += r.seconds || 0; lt.calls++; } };
+  const log = [], lt = { tokens: 0, seconds: 0, calls: 0, compact: { n: 0, saved: 0, pressure: 0 } };
+  const addL = r => { if (r) { lt.tokens += r.tokens || 0; lt.seconds += r.seconds || 0; lt.calls++; lt.compact.n += r.compactions || 0; lt.compact.saved += r.compactTokensSaved || 0; lt.compact.pressure += r.pressureCompactions || 0; } };
   const brief = v3.briefSummary(meta, body, { commands });
-  const finish = (info) => stage(D, taskFile, root, agent, meta, commands, { tokens: lt.tokens, seconds: (Date.now() - t0) / 1000, writerSeconds: lt.seconds, writerCalls: lt.calls, log, ...info });
+  const finish = (info) => stage(D, taskFile, root, agent, meta, commands, { tokens: lt.tokens, seconds: (Date.now() - t0) / 1000, writerSeconds: lt.seconds, writerCalls: lt.calls, compact: lt.compact, log, ...info });
 
   const ab = v4.attemptBudget(meta, opts.history, { ...v4.V4_DEFAULTS, maxAttempts: o5.maxAttempts });
   if (ab.exhausted) return finish({ status: 'ESCALATE', note: v4.budgetNote(ab), v5: { fixRounds: 0, state: 'budget' } });

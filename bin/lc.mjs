@@ -2600,13 +2600,53 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
   // byte-identical; the closing call still builds its reads digest from the ORIGINAL history (rawView), so edits never rest on a summary.
   let rawHist = null, compactions = 0;
   const rawView = () => (rawHist ? rawHist.concat(messages.slice(rawHist.length)) : messages);
+  // Pool pressure (owner 2026-11-27): while the shared KV pool is over the admission budget, the LARGEST running contexts
+  // (top half by ctx) compact first: lower threshold, no maxCompactions cap, and old reasoning is dropped without a
+  // summary call (reasoning is never SEARCH text for edits). Smaller tasks are left alone.
+  function poolPressure(cc) {
+    const sc = SLOT_CTX.getStore(), adm = sc?.opts?.admit;
+    if (!adm || cc.pressure === false) return false;
+    try {
+      return coord.underPressure(coord.activeSlots(HOME, sc.opts.maxAgeMs), sc.slot, adm);
+    } catch { return false; }
+  }
+  // Hard per-task cap (owner 2026-11-27: "the context never overflows, whatever the job"): before every model call a
+  // history over compact.maxTaskTokens is cut down WITHOUT model calls: every old section (beyond the last 2 turns) becomes
+  // a stub; if it is still over, the largest remaining tool results are cut to head + tail. Applies to every tool-using task.
+  function enforceCap(cc) {
+    const cap = cc?.maxTaskTokens ?? 56000;
+    if (!cap || cmp.estimateTokens(messages) <= cap) return;
+    const before = cmp.estimateTokens(messages);
+    const plan = cmp.planCompaction(messages, { allow: meta.allow, keepTurns: 2, thresholdTokens: 0, minToolChars: 400, minReasoningChars: 200, force: true });
+    const stub = s => s.kind === 'editable' ? cmp.editableStub(s) : s.kind === 'reasoning' ? cmp.reasoningStub() : `${cmp.COMPACT_MARK} ${s.title}: removed (context cap); call the tool again if you need it.`;
+    if (plan.sections.length) {
+      rawHist = rawView().slice(0, messages.length);
+      const next = cmp.applyCompaction(messages, new Map(plan.sections.map(s => [s.idx, stub(s)])));
+      messages.length = 0; messages.push(...next);
+      if (explore) explore.forget([...new Set(plan.sections.filter(s => s.kind === 'read' || s.kind === 'editable').map(s => s.rel))], plan.sections.some(s => s.kind === 'grep'));
+    }
+    for (let guard = 0; guard < 20 && cmp.estimateTokens(messages) > cap; guard++) { // still over: trim the biggest tool result
+      let bi = -1; for (let i = 2; i < messages.length; i++) if (messages[i].role === 'tool' && typeof messages[i].content === 'string' && (bi < 0 || messages[i].content.length > messages[bi].content.length)) bi = i;
+      if (bi < 0 || messages[bi].content.length < 2000) break;
+      const c = messages[bi].content, keep = Math.floor(c.length / 4);
+      messages[bi] = { ...messages[bi], content: c.slice(0, keep) + `\n... [${c.length - 2 * keep} chars cut: context cap; read a narrower range if you need this part] ...\n` + c.slice(-keep) };
+    }
+    stats.capCompactions = (stats.capCompactions || 0) + 1; stats.compactTokensSaved = (stats.compactTokensSaved || 0) + before - cmp.estimateTokens(messages);
+  }
   async function maybeCompact() {
     const cc = cfg.compact;
-    if (!cc || cc.enabled !== true || !explore || vmTools || brTools || compactions >= (cc.maxCompactions ?? 3)) return;
-    const plan = cmp.planCompaction(messages, { allow: meta.allow, keepTurns: cc.keepTurns ?? 4, thresholdTokens: cc.thresholdTokens ?? 28000, minToolChars: cc.minToolChars ?? 1500, minReasoningChars: cc.minReasoningChars ?? 700 });
-    if (!plan.needed) return;
-    const secs = [...plan.sections].sort((a, b) => b.chars - a.chars).slice(0, cc.maxSections ?? 12);
-    const sums = new Map(); const queue = [...secs]; let tin = 0, tout = 0;
+    if (!cc || cc.enabled !== true) return;
+    if (!explore || vmTools || brTools) return enforceCap(cc);
+    const pressure = poolPressure(cc);
+    const plan = cmp.planCompaction(messages, { allow: meta.allow, keepTurns: cc.keepTurns ?? 4, thresholdTokens: pressure ? (cc.pressureThresholdTokens ?? 8000) : (cc.thresholdTokens ?? 28000), minToolChars: cc.minToolChars ?? 1500, minReasoningChars: cc.minReasoningChars ?? 700, editableAfterTokens: cc.editableAfterTokens ?? 30000, editableIdleTurns: cc.editableIdleTurns ?? 3 });
+    // free stubs (idle editable reads; reasoning under pool pressure) are always taken; summary calls only within maxCompactions
+    const summarize = compactions < (cc.maxCompactions ?? 3) || pressure;
+    if (!plan.needed || (!summarize && !plan.sections.some(s => s.kind === 'editable'))) return enforceCap(cc);
+    const secs = [...plan.sections].filter(s => summarize || s.kind === 'editable').sort((a, b) => b.chars - a.chars).slice(0, cc.maxSections ?? 12);
+    const sums = new Map(); let tin = 0, tout = 0;
+    for (const s of plan.sections) if (s.kind === 'editable') sums.set(s.idx, { sec: s, text: cmp.editableStub(s) });
+    if (pressure) for (const s of secs) if (s.kind === 'reasoning') sums.set(s.idx, { sec: s, text: cmp.reasoningStub() });
+    const queue = secs.filter(s => !sums.has(s.idx));
     const small = { temperature: 0.3, top_p: 0.9, top_k: 20 };
     await Promise.all(Array.from({ length: Math.min(cc.concurrency ?? 4, queue.length) }, async () => {
       for (let s; (s = queue.shift());) {
@@ -2618,14 +2658,18 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
         } catch {}
       }
     }));
-    if (!sums.size) return;
+    if (!sums.size) return enforceCap(cc);
     rawHist = rawView().slice(0, messages.length);
     const before = cmp.estimateTokens(messages);
     const next = cmp.applyCompaction(messages, new Map([...sums].map(([i, v]) => [i, v.text])));
     messages.length = 0; messages.push(...next);
-    explore.forget([...new Set([...sums.values()].filter(v => v.sec.kind === 'read').map(v => v.sec.rel))], [...sums.values()].some(v => v.sec.kind === 'grep'));
-    compactions++;
+    explore.forget([...new Set([...sums.values()].filter(v => v.sec.kind === 'read' || v.sec.kind === 'editable').map(v => v.sec.rel))], [...sums.values()].some(v => v.sec.kind === 'grep'));
+    if (queue.length || secs.some(s => s.kind !== 'editable')) compactions++; // free editable stubs do not use up the summary budget
+    if (pressure) stats.pressureCompactions = (stats.pressureCompactions || 0) + 1;
+    const ed = [...sums.values()].filter(v => v.sec.kind === 'editable').length;
+    if (ed) stats.editableStubs = (stats.editableStubs || 0) + ed;
     stats.compactions = compactions; stats.compactTokensSaved = (stats.compactTokensSaved || 0) + before - cmp.estimateTokens(messages); stats.compactSections = (stats.compactSections || 0) + sums.size; stats.compactCallTokens = (stats.compactCallTokens || 0) + tin + tout;
+    enforceCap(cc);
   }
   const add = r => { stats.tokens += r.tokens; stats.promptTokens += r.promptTokens; stats.cachedTokens = (stats.cachedTokens || 0) + (r.cachedTokens || 0); stats.tps = r.tps || stats.tps; stats.rounds++; };
   // The scout reached its closing call: hand its history to the forks (once).

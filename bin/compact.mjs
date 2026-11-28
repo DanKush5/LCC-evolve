@@ -17,13 +17,24 @@ export const estimateTokens = messages => Math.round(messages.reduce((a, m) =>
 const READ_HEAD = /^(\S+) lines (\d+)-(\d+) of (\d+):/;
 const normRel = p => String(p || '').replace(/\\/g, '/').replace(/#.*$/, '').toLowerCase();
 
-// opts: allow (task allow list), keepTurns (assistant turns kept whole at the end), minToolChars, minReasoningChars
+// opts: allow (task allow list), keepTurns (assistant turns kept whole at the end), minToolChars, minReasoningChars,
+// editableAfterTokens / editableIdleTurns (owner 2026-11-27): once the history passes editableAfterTokens, old reads of
+// files the task MAY edit that no tool call touched in the last editableIdleTurns turns become a stub (kind 'editable',
+// no model call): the model re-reads before editing, so its SEARCH text comes from a fresh read. force: stub every old
+// editable read regardless of idleness (hard per-task cap).
 export function planCompaction(messages, opts = {}) {
-  const { allow = [], keepTurns = 4, minToolChars = 1500, minReasoningChars = 700, thresholdTokens = 36000 } = opts;
+  const { allow = [], keepTurns = 4, minToolChars = 1500, minReasoningChars = 700, thresholdTokens = 36000, editableAfterTokens = 30000, editableIdleTurns = 3, force = false } = opts;
   const allowSet = new Set(allow.map(normRel));
   const tokens = estimateTokens(messages);
   const asst = messages.map((m, i) => (m.role === 'assistant' ? i : -1)).filter(i => i >= 0);
   const cutAt = asst.length > keepTurns ? asst[asst.length - keepTurns] : messages.length; // everything from here on stays whole
+  const idleFrom = asst.length > editableIdleTurns ? asst[asst.length - editableIdleTurns] : 0; // a file used at/after this index is "in use"
+  const lastUse = new Map(); // normRel(file) -> latest assistant index whose tool call names it
+  for (const i of asst) for (const tc of messages[i].tool_calls || []) {
+    const args = String(tc.function?.arguments || '').replace(/\\\\/g, '/').toLowerCase();
+    for (const rel of allowSet) if (args.includes(rel)) lastUse.set(rel, i);
+  }
+  const editableOn = force || tokens > editableAfterTokens;
   const calls = new Map();
   const sections = [];
   messages.forEach((m, i) => {
@@ -36,7 +47,12 @@ export function planCompaction(messages, opts = {}) {
     if (fn.name === 'read_file' || fn.name === 'read_symbol') {
       const h = READ_HEAD.exec(m.content);
       const rel = h ? normRel(h[1]) : '';
-      if (!h || allowSet.has(rel)) return; // files the task may edit stay verbatim
+      if (!h) return;
+      if (allowSet.has(rel)) { // files the task may edit: verbatim until the history is long AND the file is idle
+        if (editableOn && (force || (lastUse.get(rel) ?? -1) < idleFrom))
+          sections.push({ idx: i, kind: 'editable', chars: m.content.length, title: `${h[1]} lines ${h[2]}-${h[3]}`, rel: h[1], text: '' });
+        return;
+      }
       sections.push({ idx: i, kind: 'read', chars: m.content.length, title: `${h[1]} lines ${h[2]}-${h[3]}`, rel: h[1], text: m.content });
     } else if (fn.name === 'grep') {
       let a = {}; try { a = JSON.parse(fn.arguments || '{}'); } catch {}
@@ -44,8 +60,11 @@ export function planCompaction(messages, opts = {}) {
     }
   });
   const sumChars = sections.reduce((a, s) => a + s.chars, 0);
-  return { tokens, needed: tokens > thresholdTokens && sections.length > 0, sections, keptChars: Math.round(tokens * CHARS_PER_TOKEN) - sumChars };
+  return { tokens, needed: (force || tokens > thresholdTokens || sections.some(s => s.kind === 'editable')) && sections.length > 0, sections, keptChars: Math.round(tokens * CHARS_PER_TOKEN) - sumChars };
 }
+// Stubs that need no model call: idle editable reads (re-read before editing) and, under pressure/cap, old reasoning.
+export const editableStub = sec => `${COMPACT_MARK} ${sec.title}: removed to save context (not used for a while). This file is one you may edit: read_file it again before editing so your SEARCH text is exact and current.`;
+export const reasoningStub = () => `${COMPACT_MARK} (old reasoning dropped to free context)`;
 
 // A summary replaces exactly its section: a tool result's content, or an assistant message's reasoning_content.
 export function applyCompaction(messages, summaries) {

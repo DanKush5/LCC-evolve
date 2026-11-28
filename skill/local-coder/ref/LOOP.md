@@ -42,7 +42,7 @@ ESCALATE (`<wave>/<task>.v3note.md` WRONG / TRIED / SUGGEST, best diff in `<task
   refactor, new-module, fix: helps rule retrieval).
 - `## Review` section (2-3 sentences, optional but recommended): the pass criteria the local reviewer and judge check first, e.g. "X now happens when Y; Z was added and its sim passes; the existing W still works". Keep it to what proves the task done; the reviewer still checks bugs and the brief.
 - Every task writes `<wave>/<task>.episode.json` (exchanges, judge, {{CHECKER}} notes, rules shown/cited) for the rule
-  library. Log: `state/loopv4-log.jsonl`. Design: `{{LC_HOME}}/DESIGN-V4.md`.
+  library. Log: `state/loopv4-log.jsonl`.
 - Slot use: each candidate is one local request, so a v4 task takes ~2 slots while writing. Size waves to the
   slot table in `{{LC_HOME}}/FINDINGS.md` section 0, not to the old "3-4 tasks".
 

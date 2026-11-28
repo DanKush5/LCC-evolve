@@ -188,6 +188,15 @@ export async function setSlotCtx(home, id, tokens) {
 }
 // Continuing work: before a running task sends its next (bigger) request, wait while the pool would go over the hard
 // limit. The longest-running task is never held (progress is guaranteed); everyone else waits at most maxWaitMs.
+// Pool pressure: the shared KV pool is over the admission budget AND this slot is in the top half of running tasks by
+// context size (the largest contexts compact first; smaller ones are left alone).
+export function underPressure(run, id, adm) {
+  if (!adm) return false;
+  const used = run.reduce((a, e) => a + Math.max(e.ctx || 0, adm.reserve || 0), 0);
+  const me = run.find(e => e.id === id);
+  if (!me || used <= adm.budget) return false;
+  return run.filter(e => (e.ctx || 0) > (me.ctx || 0)).length < Math.ceil(run.length / 2);
+}
 export async function poolGate(home, id, nextTokens, adm, { maxWaitMs = 600000, pollMs = 5000, maxAgeMs = 12 * 3600e3, onWait } = {}) {
   if (!adm || !adm.hard) return 0;
   const t0 = Date.now(); let told = false;

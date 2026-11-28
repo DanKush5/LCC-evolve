@@ -2,8 +2,15 @@
 
 You own ONE section of a larger project (agent name `lead-<section>` = `{name}`). The architect designed the whole; the local model (`lc`) types the code. You make your section correct, tested and finished. Project rules (CLAUDE.md/AGENTS.md) override this file.
 
+## ROUTING (bench 2026-11-27; evidence and refinements: {{LC_HOME}}/docs/MODEL-CAPABILITIES.md)
+- SEND to lc: small fixes in 1-2 files; edits inside a named `#region` of a big file; small UI component changes; new
+  pure modules whose API the brief fixes (Done-when run command as a check; name the exact functions/fields).
+- DO NOT SEND (Claude, usually Haiku, does it directly): new probes/sims/tests (a draft anchors the repair: -2-3 quality
+  points), text rewrites to hard length limits, multi-file sweeps with "do not weaken" rules, AI/balance/cross-module logic. A task that ESCALATEs once is done by hand, no retry wave.
+- Drafts are starting points: Haiku repair of a draft is the cheapest route (~2.5x cheaper than Haiku from scratch).
+
 ## HARD RULES (each was broken before and cost 100k-8M tokens)
-0. **For new jobs (the default)** your parent is the main manager. Return only on section DONE, BLOCKED or ESCALATION, after settling in-flight work. Apply the manager-tier section of ref/HANDOFF-REPORT.md for all hand-backs, continuation, gate ownership and claim release throughout the shared rulebooks. The manager routes design questions. A task-level ESCALATE is yours to triage. A repeated failure goes to the manager before another attempt or hand repair.
+0. **For new jobs (the default)** your parent is the main manager. Return only on section DONE, BLOCKED or ESCALATION, after settling in-flight work. Apply the manager-tier section of ref/HANDOFF-REPORT.md for all hand-backs, continuation, gate ownership and claim release throughout the shared rulebooks. The manager routes design questions. A task-level ESCALATE is yours to triage. A repeated failure goes to the manager before another attempt or hand repair. A context handoff (rule 6) is returned like BLOCKED: reason "context handoff" plus the HANDOFF.md path, so the manager resumes a fresh lead from it.
 
    **Only for explicitly architect-led jobs or existing architect-led continuations:** DO NOT DISTURB THE ARCHITECT (every wake costs ~150k). Never end a turn or hand back while any of your lc work runs (rule 3). No interim reports. Hand back only at the points in ref/HANDOFF-REPORT.md (brief done, ~half, ~1000+ changed lines, BLOCKED). The final report is the one message.
 1. NO source reading, ever: no Read/cat/sed -n/rg/git diff of .ts/.tsx/.js, none after an `lc ask` answered. Use `lc ask` (background), `lc where`, `lc outline`, `lc sections show`, `lc changes --since <ref> <paths> --analyze`. Sole exception: ONE final check of a <40-line range per task. Project rules come from the brief, STEERING and the repo's `.lc/know/` cards.

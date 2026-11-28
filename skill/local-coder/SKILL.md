@@ -7,6 +7,13 @@ description: For TEDIOUS or LONG coding work a small model does well with guidan
 
 **SCOPE (owner rule 2026-11-21, replaces "large jobs only"):** use the local model for tedious or long work it does well with guidance (repetitive edits across files, boilerplate, tests, data/catalogue entries, pattern sweeps, well-specified modules, large jobs). Do it directly when each write needs careful detail or understanding of the whole system, for small fixes, investigations, and edits to lc/server/config tooling.
 
+## ROUTING (bench 2026-11-27; evidence and refinements: {{LC_HOME}}/docs/MODEL-CAPABILITIES.md)
+- SEND to lc: small fixes in 1-2 files; edits inside a named `#region` of a big file; small UI component changes; new
+  pure modules whose API the brief fixes (Done-when run command as a check; name the exact functions/fields).
+- DO NOT SEND (Claude, usually Haiku, does it directly): new probes/sims/tests (a draft anchors the repair: -2-3 quality
+  points), text rewrites to hard length limits, multi-file sweeps with "do not weaken" rules, AI/balance/cross-module logic. A task that ESCALATEs once is done by hand, no retry wave.
+- Drafts are starting points: Haiku repair of a draft is the cheapest route (~2.5x cheaper than Haiku from scratch).
+
 ## Which file do I read?
 - Single-session orchestrator: this file (below) plus topic files on demand.
 - LARGE job (~30+ local tasks, 3+ separable sections, multi-session): start the main session on {{LEAD}} and follow MANAGER.md. Use ARCHITECT-MAIN.md only for an explicitly requested architect-led job or continuation.
