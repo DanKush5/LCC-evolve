@@ -1,6 +1,6 @@
 # Architect: job setup (baseline, plan critic, contracts, wave 0)
 
-For the default workflow the manager owns the mechanical steps below, PLAN.md holds the architecture and DAG, and MANAGER.md holds operational state. The fresh architect handles design through ARCH-CALL.md. Wave 0 belongs to a claimed lead. An explicitly architect-led main session keeps its register in the job’s ARCHITECT.md.
+For the default workflow the manager owns the mechanical steps below, PLAN.md holds the architecture and DAG, and MANAGER.md holds operational state. The persistent architect handles design, briefs and decisions through ARCH-CALL.md. Wave 0 belongs to a claimed lead. An explicitly architect-led main session keeps its register in the job’s ARCHITECT.md.
 
 Read this when starting a large job or adding a section/wave. Operation (spawn, audit, stalls, polish): ARCH-OPERATE.md.
 

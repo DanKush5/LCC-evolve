@@ -210,3 +210,46 @@ test('queue write survives transient EPERM on rename (Windows reader holds the f
   assert.deepEqual(left, []);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+// ---- share line (item 227.1) ----
+const ent = (agent, state, id, extra = {}) => ({ id, agent, state, seq: +id.replace(/\D/g, '') || 1, enq: new Date().toISOString(), ...extra });
+test('capacityView / lc load: per-agent in flight, LOW flag under 2, idle slots', () => {
+  const e = [ent('lead-a', 'running', 'r1'), ent('lead-a', 'queued', 'q2'), ent('lead-b', 'running', 'r3'), ent('qa', 'queued', 'q4', { prio: 'fill' })];
+  const v = coord.capacityView(e, 8);
+  assert.equal(v.idle, 6);
+  assert.deepEqual(v.agents.map(a => [a.agent, a.inFlight, a.low]), [['lead-a', 2, false], ['lead-b', 1, true], ['qa', 0, true]]);
+  assert.ok(v.text.startsWith("idle slots 6/8; in flight: lead-a 2, lead-b 1 LOW(<2), qa 0+1 fill LOW"), v.text);
+  assert.equal(coord.capacityView([], 8).text, 'idle slots 8/8; in flight: none');
+});
+
+// ---- fill class (item 227.2) ----
+test('fill tickets: held while a normal ticket waits, granted when none does, mixed order', () => {
+  const fill = (id, agent = 'qa') => ent(agent, 'queued', id, { prio: 'fill' });
+  // normal waiting -> fill held (even if it arrived first)
+  assert.deepEqual(coord.grantable([fill('q1'), ent('a', 'queued', 'q2')], 1, 4), ['q2']);
+  // a normal ticket held back by the fair share (a at its share of 2, b waiting) does not release the fill ticket
+  const run = [ent('a', 'running', 'r1'), ent('a', 'running', 'r2'), ent('b', 'running', 'r3')];
+  assert.deepEqual(coord.grantable([...run, ent('a', 'queued', 'q4'), ent('b', 'queued', 'q6'), fill('q5')], 4, 2), ['q6']);
+  // queue holds only fill -> granted
+  assert.deepEqual(coord.grantable([fill('q1'), fill('q2')], 4, 4), ['q1', 'q2']);
+  // mixed: normal first, then fill takes only what is left
+  assert.deepEqual(coord.grantable([fill('q1'), ent('a', 'queued', 'q2'), fill('q3')], 2, 4), ['q2', 'q1']);
+  assert.deepEqual(coord.grantable([fill('q1'), ent('a', 'queued', 'q2')], 1, 4), ['q2']);
+});
+
+test('fill never counts against another agent share and is not counted as an agent', () => {
+  // two fill tasks of qa running; agents a and b each wait: a normal agent still gets ceil(4/2)=2 slots
+  const run = [ent('qa', 'running', 'r1', { prio: 'fill' }), ent('qa', 'running', 'r2', { prio: 'fill' })];
+  const q = [ent('a', 'queued', 'q3'), ent('a', 'queued', 'q4'), ent('b', 'queued', 'q5')];
+  assert.deepEqual(coord.grantable([...run, ...q], 4, 4).sort(), ['q3', 'q4']);
+  // running fill tasks are never preempted: they stay running (grantable only returns queued ids)
+  assert.ok(!coord.grantable([...run, ...q], 4, 4).includes('r1'));
+});
+
+test('resolveAgent: flag, then LC_AGENT, else main with a hint', () => {
+  assert.deepEqual(coord.resolveAgent('lead-x', {}), { agent: 'lead-x', hint: '' });
+  assert.deepEqual(coord.resolveAgent(undefined, { LC_AGENT: 'lead-y' }), { agent: 'lead-y', hint: '' });
+  const r = coord.resolveAgent(undefined, {});
+  assert.equal(r.agent, 'main');
+  assert.match(r.hint, /--agent/);
+});

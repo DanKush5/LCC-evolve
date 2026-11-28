@@ -33,6 +33,7 @@ param(
   [double]$MaxTotalShare = 0,
   [int]$Count = 0,               # max VMs
   [bool]$SecureBoot = $false,
+  [ValidateSet('', 'nominal', 'measured')][string]$Admission = '',   # '' = keep the shipped value (nominal)
   [switch]$Uninstall,
   [switch]$RemoveVms,
   [switch]$ResetAccount
@@ -179,6 +180,7 @@ if ($MemoryMB -gt 0) { $bc.memoryMB = $MemoryMB }
 if ($CpuShare -gt 0) { $bc.cpuShare = $CpuShare }
 if ($MaxTotalShare -gt 0) { $bc.maxTotalShare = $MaxTotalShare }
 if ($Count -gt 0) { $bc.maxVms = $Count }
+if ($Admission) { $bc.admission = $Admission }   # 'measured' = adaptive admission + dynamic per-VM CPU limit (rollback: -Admission nominal)
 $bc.vmRoot = $VmRoot.Replace('\', '/'); $bc.secureBoot = $SecureBoot
 [IO.File]::WriteAllText("$Root\app\broker\config.json", ($bc | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))   # no BOM: node JSON.parse rejects it
 & "$Root\app\node.exe" --version | Out-Null

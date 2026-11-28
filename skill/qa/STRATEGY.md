@@ -15,7 +15,7 @@ each mechanically, then judge.
    nearby findings, test gaps from `lc changes --analyze`) x detectability (1-3). Top ~30% = wave 1; every never-rule
    gets a charter regardless. Keep a "not tested and why" list.
    Charter = one local task: `C017 | S04 Market | phone 390x844 | goal + oracle | card | risk | section`.
-5. **Sections and depth**: group charters by shared tool/VM/mental model, one lead each (rolling pool of `lc capacity` leads,
+5. **Sections and depth**: group charters by shared tool/VM/mental model, one lead each (rolling pool of leads sized by the manager (max 5),
    templates/LEAD-BRIEF.md). Depth per section: smoke, standard, or deep (deep only for top risk). No card fits a
    charter -> the lead returns the uncovered case to the manager for routing to {{CHECKER}}; consider a new card (CARDS.md). Licence mode: commercial unless the owner
    confirmed otherwise.

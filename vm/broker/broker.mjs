@@ -22,9 +22,61 @@ export const BROKER_DEFAULTS = {
   cpuShare: 0.2, memoryMB: 6144, memoryDynamic: true, memoryMinMB: 1024, memoryStartupMB: 2048, maxTotalShare: 0.6, maxVms: 6, ramReserveMB: 6144, maxHostCpuLoad: 85,
   vmRoot: 'C:/lc-vms', checkpoint: 'clean', guestDir: 'C:/lc', secureBoot: false,
   execTimeoutSec: 600, maxUploadMB: 8192, maxConcurrent: 6, watchdogMin: 10, watchSec: 5,
+  // Phase 2 (adaptive admission). "nominal" (default) = every running VM counts as cpuShare; "measured" = the measured CPU of the
+  // running lc VMs counts, and the per-VM CPU limit is re-balanced on every start/stop (see admitMeasured / rebalancePlan).
+  admission: 'nominal', vmStartEstimate: 0.05, minVmShare: 0.1,
 };
+
+// ---------- adaptive admission (pure; no I/O, so it is unit-tested with fake meters) ----------
+// Measured host share of the running lc VMs: vCPUs x measured usage (5-min Hyper-V metering average when the host gives it,
+// else the instantaneous reading; a VM with no reading counts at its configured limit, the conservative choice).
+export function measuredShare(host) {
+  const L = host.logicalCpus || 1;
+  return (host.vms || []).filter(v => v.state === 'Running').reduce((a, v) => {
+    const use = v.cpuAvg5 ?? v.cpuUsage;
+    return a + (use == null ? (v.count * v.limit) / 100 / L : (v.count * Math.min(100, Math.max(0, use))) / 100 / L);
+  }, 0);
+}
+// Dynamic per-VM host share: the total budget split over the running VMs, never below minVmShare.
+export const dynamicShare = (maxTotalShare, running, minVmShare = 0.1) => Math.max(minVmShare, maxTotalShare / Math.max(1, running));
+// May a VM start now? Same reasons list as vm.mjs admit(), but CPU is judged by what the VMs actually use.
+export function admitMeasured(host, o) {
+  const reasons = [];
+  if (!host.hyperv?.available) reasons.push(`Hyper-V not usable: ${host.hyperv?.reason || 'unknown'}`);
+  const L = host.logicalCpus || 1;
+  const running = (host.vms || []).filter(v => v.state === 'Running').length;
+  const est = o.vmStartEstimate ?? 0.05, minShare = o.minVmShare ?? 0.1;
+  const used = measuredShare(host);
+  if (used + est > o.maxTotalShare + 1e-9) reasons.push(`CPU budget: running lc VMs measurably use ${(used * 100).toFixed(0)}% of the host, +${(est * 100).toFixed(0)}% for a new one would exceed ${(o.maxTotalShare * 100).toFixed(0)}%`);
+  if ((running + 1) * minShare > o.maxTotalShare + 1e-9) reasons.push(`${running + 1} running VMs would each get less than the ${(minShare * 100).toFixed(0)}% floor of the ${(o.maxTotalShare * 100).toFixed(0)}% budget`);
+  if ((host.cpuLoadPct || 0) > o.maxHostCpuLoad) reasons.push(`host CPU busy (${host.cpuLoadPct}% > ${o.maxHostCpuLoad}%)`);
+  const need = o.memoryDynamic ? (o.memoryStartupMB || 2048) : o.memoryMB;
+  if ((host.freeMB || 0) < need + o.ramReserveMB) reasons.push(`RAM: ${host.freeMB} MB free < ${need} MB for the VM + ${o.ramReserveMB} MB reserve`);
+  const share = dynamicShare(o.maxTotalShare, running + 1, minShare);
+  return { ok: !reasons.length, reasons, cpu: { ...cpuPlan(L, share), mode: 'measured' }, memoryMB: o.memoryMB };
+}
+// How many more VMs would be admitted right now (the lc pool reads this instead of trial and error).
+export function headroom(host, o) {
+  const L = host.logicalCpus || 1, running = (host.vms || []).filter(v => v.state === 'Running').length;
+  const measured = o.admission === 'measured';
+  const used = measured ? measuredShare(host) : (host.vms || []).filter(v => v.state === 'Running').reduce((a, v) => a + (v.share || 0), 0);
+  const per = measured ? (o.vmStartEstimate ?? 0.05) : cpuPlan(L, o.cpuShare).hostShare;
+  const need = o.memoryDynamic ? (o.memoryStartupMB || 2048) : o.memoryMB;
+  const byCpu = Math.floor((o.maxTotalShare - used + 1e-9) / per);
+  const byFloor = measured ? Math.floor(o.maxTotalShare / (o.minVmShare ?? 0.1) + 1e-9) - running : Infinity;
+  const byRam = Math.floor(((host.freeMB || 0) - o.ramReserveMB) / need);
+  const byCount = o.maxVms - (host.vms || []).length;
+  const vmsThatFit = Math.max(0, Math.min(byCpu, byFloor, byRam, (host.cpuLoadPct || 0) > o.maxHostCpuLoad ? 0 : Infinity));
+  return { mode: measured ? 'measured' : 'nominal', measuredShare: +used.toFixed(3), runningVms: running, vmsThatFit, canCreate: Math.min(vmsThatFit, Math.max(0, byCount)) };
+}
+// The CPU limits to set on the VMs that will be running: each gets dynamicShare of the budget, as a % of its own vCPUs
+// (host share = count x limit% / logicalCpus), 1..100. The sum of host shares never exceeds maxTotalShare (nominal mode: not used).
+export function rebalancePlan(vms, logicalCpus, o) {
+  const share = dynamicShare(o.maxTotalShare, vms.length, o.minVmShare ?? 0.1);
+  return vms.map(v => { const limit = Math.max(1, Math.min(100, Math.floor((share * logicalCpus / Math.max(1, v.count)) * 100))); return { name: v.name, limit, hostShare: (v.count * limit) / 100 / logicalCpus }; });
+}
 const PS = 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
-const OPS = new Set(['create', 'start', 'stop', 'reset', 'snapshot', 'destroy', 'exec', 'stopall', 'verify']);
+const OPS = new Set(['create', 'start', 'stop', 'reset', 'snapshot', 'destroy', 'exec', 'stopall', 'verify', 'rebalance']);
 
 // ---------- validation (pure) ----------
 export function checkName(n) {
@@ -88,22 +140,28 @@ export function createBroker({ root, cfg: over = {}, runOps, runBase, logicalCpu
   };
 
   let cpuCache = logicalCpus;
-  const opsCfg = () => { const cpu = cpuPlan(cpuCache || 12, cfg.cpuShare); return { vmRoot: cfg.vmRoot, baseVhdx: cfg.baseVhdx, credPath: cfg.credPath, checkpoint: cfg.checkpoint, guestDir: cfg.guestDir, memoryMB: cfg.memoryMB, memoryDynamic: !!cfg.memoryDynamic, memoryMinMB: cfg.memoryMinMB, memoryStartupMB: cfg.memoryStartupMB, secureBoot: cfg.secureBoot, cpuCount: cpu.count, cpuLimit: cpu.limit }; };
-  const ops = (o, timeoutMs) => slot(() => runOps({ ...o, cfg: opsCfg() }, timeoutMs));
+  // 5-minute rolling average of each VM's CPU usage from the status samples (the sampler in main calls status() every 30 s)
+  const samples = new Map();
+  const sampleCpu = vms => { const t = Date.now(); for (const v of [].concat(vms || []).filter(Boolean)) { if (v.cpuUsage == null) continue; const a = (samples.get(v.name) || []).filter(x => t - x.t < 300e3); a.push({ t, u: v.cpuUsage }); samples.set(v.name, a); } };
+  const avg5 = n => { const a = samples.get(n) || []; return a.length ? a.reduce((x, y) => x + y.u, 0) / a.length : undefined; };
+  const measuredMode = () => cfg.admission === 'measured';
+  const opsCfg = () => { const cpu = cpuPlan(cpuCache || 12, cfg.cpuShare); return { admission: cfg.admission, maxTotalShare: cfg.maxTotalShare, minVmShare: cfg.minVmShare, vmRoot: cfg.vmRoot, baseVhdx: cfg.baseVhdx, credPath: cfg.credPath, checkpoint: cfg.checkpoint, guestDir: cfg.guestDir, memoryMB: cfg.memoryMB, memoryDynamic: !!cfg.memoryDynamic, memoryMinMB: cfg.memoryMinMB, memoryStartupMB: cfg.memoryStartupMB, secureBoot: cfg.secureBoot, cpuCount: cpu.count, cpuLimit: cpu.limit }; };
+  const ops = (o, timeoutMs) => slot(() => runOps({ ...o, cfg: { ...opsCfg(), ...(o.startLimit != null ? { startLimit: o.startLimit } : {}) } }, timeoutMs));
 
   async function status() {
     const r = await ops({ op: 'status' }, 120e3);
     let j; try { j = JSON.parse(r.out); } catch { return { error: r.err || r.out || 'status failed' }; }
     cpuCache = j.logicalCpus || cpuCache;
-    const vms = [].concat(j.vms || []).filter(Boolean).map(v => ({ ...v, violations: [].concat(v.violations || []), share: (v.count * v.limit) / 100 / (j.logicalCpus || 1) }));
+    sampleCpu(j.vms);
+    const vms = [].concat(j.vms || []).filter(Boolean).map(v => ({ ...v, cpuAvg5: avg5(v.name), violations: [].concat(v.violations || []), share: (v.count * v.limit) / 100 / (j.logicalCpus || 1) }));
     let reason = '';
     if (!j.hyperv) reason = 'Hyper-V is not enabled (run vm/broker/install-broker.ps1 as administrator, then reboot)';
     else if (j.err) reason = j.err;
     const host = { logicalCpus: j.logicalCpus, cpuLoadPct: j.cpuLoadPct, freeMB: j.freeMB, totalMB: j.totalMB, vms, hyperv: { available: !reason, reason } };
-    const a = admit(host, cfg);
+    const a = measuredMode() ? admitMeasured(host, cfg) : admit(host, cfg);
     if (vms.length >= cfg.maxVms) { a.ok = false; a.reasons.push(`${vms.length} lc VMs exist (max ${cfg.maxVms}): destroy one first`); }
     if (!j.baseExists) { a.ok = false; a.reasons.push('no base image yet (lc vm base --iso <file in ' + cfg.isoDir + '>)'); }
-    return { ...host, admission: a, baseExists: j.baseExists, credExists: j.credExists, enhancedSession: j.enhancedSession, switches: [].concat(j.switches || []), base: { ...base }, limits: { cpuShare: cfg.cpuShare, memoryMB: cfg.memoryMB, maxTotalShare: cfg.maxTotalShare, maxVms: cfg.maxVms } };
+    return { ...host, admission: a, baseExists: j.baseExists, credExists: j.credExists, enhancedSession: j.enhancedSession, switches: [].concat(j.switches || []), base: { ...base }, limits: { cpuShare: cfg.cpuShare, memoryMB: cfg.memoryMB, maxTotalShare: cfg.maxTotalShare, maxVms: cfg.maxVms, admission: cfg.admission, minVmShare: cfg.minVmShare }, headroom: headroom(host, cfg) };
   }
 
   async function op(b) {
@@ -117,6 +175,10 @@ export function createBroker({ root, cfg: over = {}, runOps, runBase, logicalCpu
       return { ok: true, out: done.join('\n'), names };
     }
     if (kind === 'verify') return ops({ op: 'verify' }, 600e3);
+    if (kind === 'rebalance') { // client-callable but harmless: it only re-applies the computed limits; { dry: true } prints the plan
+      if (!measuredMode()) return { ok: true, out: 'admission is nominal: per-VM limits are fixed, nothing to rebalance' };
+      return ops({ op: 'rebalance', dry: !!b.dry, include: b.include ? checkName(b.include) : undefined }, 300e3);
+    }
     const name = checkName(b.name);
     if (kind === 'create' || kind === 'start' || kind === 'reset') {
       return serial(async () => {
@@ -126,7 +188,12 @@ export function createBroker({ root, cfg: over = {}, runOps, runBase, logicalCpu
         if (kind === 'reset' && s.vms.some(v => v.name === name && v.state === 'Running')) return ops({ op: kind, name }, 600e3);
         if (kind !== 'create') s.admission.reasons = s.admission.reasons.filter(r => !/lc VMs exist/.test(r));
         if (s.admission.reasons.length) return { ok: false, refused: true, err: 'refused: ' + s.admission.reasons.join('; ') };
-        return ops({ op: kind, name }, 900e3);
+        // measured mode: shrink the running VMs' limits to the N+1 share BEFORE the new one starts (the sum stays under the budget at every moment)
+        if (measuredMode()) await ops({ op: 'rebalance', include: name }, 300e3);
+        const startLimit = measuredMode() && kind === 'create' ? rebalancePlan([...s.vms.filter(v => v.state === 'Running'), { name, count: cpuPlan(cpuCache || 12, cfg.cpuShare).count }], cpuCache || 12, cfg).at(-1).limit : undefined;
+        const r = await ops({ op: kind, name, startLimit }, 900e3);
+        if (measuredMode() && r.ok) await ops({ op: 'rebalance' }, 300e3);
+        return r;
       });
     }
     if (kind === 'exec') {
@@ -135,7 +202,9 @@ export function createBroker({ root, cfg: over = {}, runOps, runBase, logicalCpu
       const t = Math.max(5, Math.min(+b.timeoutSec || cfg.execTimeoutSec, cfg.execTimeoutSec));
       return ops({ op: 'exec', name, command, timeoutSec: t }, (t + 90) * 1000);
     }
-    return ops({ op: kind, name }, kind === 'destroy' || kind === 'reset' ? 600e3 : 300e3);
+    const r = await ops({ op: kind, name }, kind === 'destroy' || kind === 'reset' ? 600e3 : 300e3);
+    if (measuredMode() && r.ok && (kind === 'stop' || kind === 'destroy')) await ops({ op: 'rebalance' }, 300e3); // freed budget goes back to the others
+    return r;
   }
 
   function startBase(iso) {
@@ -271,6 +340,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // status first so the CPU plan (vCPU count/cap) the watcher enforces matches this host
   await b.status().catch(() => {});
   b.startWatcher();
+  if (b.cfg.admission === 'measured') setInterval(() => { b.status().catch(() => {}); }, 30e3); // feeds the 5-minute CPU average
   // slower full sweep that also covers stopped VMs
   setInterval(() => { b.ops({ op: 'verify' }, 600e3).then(r => { if (r.out || !r.ok) b.audit({ op: 'watchdog', ok: r.ok, out: (r.out || r.err || '').slice(0, 1000) }); }); }, b.cfg.watchdogMin * 60e3);
 }

@@ -187,6 +187,7 @@ export async function main(argv, { home = cfgm.HOME, log = console.log } = {}) {
 export async function capacityMain(argv) {
   const cfg = cfgm.resolveConfig();
   console.log(capacityText(cfg));
+  console.log('(planning view for the manager: leads keep 2-3 tasks in flight and never check load)');
   try {
     const { notLocalLine } = await import('./improve-distill.mjs');
     const nl = notLocalLine(cfgm.HOME);

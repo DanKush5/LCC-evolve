@@ -9,6 +9,7 @@ import { buildPayload, applyUserChanges, lockChange, modelsInfo, readHw } from '
 import { fleetInfo, wakeMachines, makeKey, workerAction } from './gui-fleet.mjs';
 import { createActivity } from './gui-activity.mjs';
 import { createCalibrator } from './gui-calib.mjs';
+import * as L from './guilaunch.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const guiDir = join(__dirname, '..', 'gui');
@@ -131,18 +132,38 @@ async function handleApi(req, res, u, calib, home, activity) {
   }
 }
 
-export async function main(argv = []) {
+export async function main(argv = [], inj = {}) {
+  const home = inj.home ?? HOME;
   const noOpen = argv.includes('--no-open');
+  const opener = inj.opener ?? openBrowser;
+  if (argv.includes('--shortcut')) { const f = L.createShortcut(home, { desktop: inj.desktop }); return f ? 0 : 1; }
+  const reused = await L.reuseOrNull(home, { noOpen, opener, ...(inj.launch || {}) });
+  if (reused) return 0;
+  if (argv.includes('--detach')) {
+    try {
+      const { st } = await L.ensureRunning(home, { startedBy: 'lc gui', ...(inj.launch || {}) });
+      console.log(`lc gui: ${L.guiUrl(st)}`);
+      if (!noOpen) opener(L.guiUrl(st));
+      return 0;
+    } catch (e) { console.error('lc gui: ' + e.message); return 1; }
+  }
   const portIndex = argv.indexOf('--port');
   const portStr = argv.find(a => a.startsWith('--port='))?.slice(7) ?? (portIndex >= 0 ? argv[portIndex + 1] : undefined);
-  const port = portStr ? parseInt(portStr, 10) : 0;
+  const wanted = portStr ? parseInt(portStr, 10) : L.guiSettings(home).port;
+  const by = argv.indexOf('--started-by') >= 0 ? argv[argv.indexOf('--started-by') + 1] : 'lc gui';
   const token = crypto.randomBytes(16).toString('hex');
-  const server = createGuiServer({ home: HOME, token });
-  server.listen(port, '127.0.0.1');
-  await new Promise(r => server.once('listening', r));
-  const url = `http://127.0.0.1:${server.address().port}/?t=${token}`;
+  const server = createGuiServer({ home, token });
+  const listen = port => new Promise((res, rej) => { server.once('error', rej); server.listen(port, '127.0.0.1', () => { server.off('error', rej); res(); }); });
+  try { await listen(wanted); }
+  catch (e) {
+    if (e.code !== 'EADDRINUSE' || !wanted) { console.error(`lc gui: cannot listen on 127.0.0.1:${wanted} (${e.message}); set another port: lc config set gui.port 0`); return 1; }
+    await listen(0); // fixed port taken by something else: any free port
+  }
+  const port = server.address().port;
+  L.writeState(home, { pid: process.pid, port, token, startedBy: by, startedAt: new Date().toISOString() });
+  const url = `http://127.0.0.1:${port}/?t=${token}`;
   console.log(`lc gui: ${url}`);
-  if (!noOpen) await openBrowser(url);
+  if (!noOpen) opener(url);
   await new Promise(resolve => {
     const done = () => {
       process.off('SIGINT', done);
@@ -152,6 +173,7 @@ export async function main(argv = []) {
     process.once('SIGINT', done);
     process.once('SIGTERM', done);
   });
+  L.clearState(home, process.pid);
   await new Promise(r => server.close(r));
   return 0;
 }

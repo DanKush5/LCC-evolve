@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildArgs, parseOutput, runAgent, setAgentRunner } from '../bin/agentcli.mjs';
+import { buildArgs, parseOutput, runAgent, setAgentRunner, childEnv } from '../bin/agentcli.mjs';
 import fs from 'node:fs';
 import { tmpdir as osTmpdir } from 'node:os';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
@@ -91,7 +91,7 @@ test('runAgent: fake CLI', async () => {
   writeFileSync(fakePath, `import fs from 'node:fs';
 const stdin = fs.readFileSync(0, 'utf8');
 const argv = process.argv.slice(2);
-const out = JSON.stringify({ argv, stdin });
+const out = JSON.stringify({ argv, stdin, cache5m: process.env.FORCE_PROMPT_CACHING_5M || null });
 fs.writeFileSync(${JSON.stringify(fakeOut)}, out);
 if (process.env.FAKE_KIND === 'codex') {
   console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'ok' } }));
@@ -193,4 +193,23 @@ test('research mode: cloud tier gets web tools only (no shell/file tools)', asyn
   for (const t of ['Bash', 'PowerShell', 'Edit', 'Write', 'Read', 'Task']) assert.ok(c.slice(c.indexOf('--disallowedTools')).includes(t));
   const x = buildArgs({ harness: 'codex', model: 'm', tools: 'research' });
   assert.equal(x[x.indexOf('--sandbox') + 1], 'read-only');
+});
+
+test('claude children get FORCE_PROMPT_CACHING_5M, codex and explicit settings are left alone', async () => {
+  const tmpdir = await mkdtempSync(osTmpdir() + '/agentcli-test-');
+  const fakePath = tmpdir + '/fake.mjs', fakeOut = tmpdir + '/out.json';
+  writeFileSync(fakePath, `import fs from 'node:fs';
+fs.readFileSync(0, 'utf8');
+fs.writeFileSync(${JSON.stringify(fakeOut)}, JSON.stringify({ c5: process.env.FORCE_PROMPT_CACHING_5M || null }));
+console.log(JSON.stringify({ result: 'ok', total_cost_usd: 0 }));`);
+  process.env.LC_AGENT_BIN_CLAUDE = fakePath;
+  delete process.env.FORCE_PROMPT_CACHING_5M; delete process.env.FORCE_PROMPT_CACHING_1H;
+  await runAgent({ harness: 'claude-code', model: 'm1', prompt: 'x', cwd: tmpdir });
+  assert.equal(JSON.parse(readFileSync(fakeOut, 'utf8')).c5, '1');
+  process.env.FORCE_PROMPT_CACHING_1H = '1';
+  await runAgent({ harness: 'claude-code', model: 'm1', prompt: 'x', cwd: tmpdir });
+  assert.equal(JSON.parse(readFileSync(fakeOut, 'utf8')).c5, null, 'explicit 1h choice is respected');
+  delete process.env.FORCE_PROMPT_CACHING_1H; delete process.env.LC_AGENT_BIN_CLAUDE;
+  assert.equal(childEnv('codex', {}).FORCE_PROMPT_CACHING_5M, undefined);
+  await promises.rm(tmpdir, { recursive: true, force: true });
 });

@@ -49,7 +49,9 @@ function Test-Isolation([string]$n, [switch]$Fix) {
   if ($disks.Count -gt 1) { $bad += "more than one disk ($($disks.Count))" }
   $proc = Get-VMProcessor -VMName $n
   if ($proc.ExposeVirtualizationExtensions) { $bad += 'nested virtualisation' }
-  if ($proc.Count -gt [int]$c.cpuCount -or $proc.Maximum -gt [int]$c.cpuLimit) { $bad += "CPU $($proc.Count) vCPU at $($proc.Maximum)% exceeds the cap" }
+  # measured admission: the limit moves with the number of running VMs (Op-Rebalance), so the per-VM cap is the 100% ceiling; the SUM is what is enforced
+  $limitCap = if ($c.admission -eq 'measured') { 100 } else { [int]$c.cpuLimit }
+  if ($proc.Count -gt [int]$c.cpuCount -or $proc.Maximum -gt $limitCap) { $bad += "CPU $($proc.Count) vCPU at $($proc.Maximum)% exceeds the cap" }
   $mem = Get-VMMemory -VMName $n
   $cap = [int64]$c.memoryMB * 1MB
   if ($mem.Startup -gt $cap -or ($mem.DynamicMemoryEnabled -and $mem.Maximum -gt $cap)) { $bad += 'memory above the cap' }
@@ -107,6 +109,24 @@ function Op-Status {
   } | ConvertTo-Json -Depth 5 -Compress
 }
 
+# Measured admission: every running lc VM (plus the one about to start, -Include) gets maxTotalShare / N of the host as its CPU
+# limit, floored at minVmShare. Host share of one VM = vCPUs x limit% / logical CPUs. -Dry prints the plan and changes nothing.
+function Op-Rebalance([string]$include, [bool]$dry) {
+  $L = (Get-CimInstance Win32_Processor | Measure-Object NumberOfLogicalProcessors -Sum).Sum
+  $names = @(Get-VM | Where-Object { $_.Notes -eq $TAG -and "$($_.State)" -ne 'Off' } | ForEach-Object { $_.Name })
+  if ($include -and ($names -notcontains $include) -and (Get-VM -Name $include -ErrorAction SilentlyContinue)) { $names += $include }
+  if (-not $names.Count) { 'rebalance: no running lc VMs'; return }
+  $min = if ($null -ne $c.minVmShare) { [double]$c.minVmShare } else { 0.1 }
+  $share = [Math]::Max($min, [double]$c.maxTotalShare / $names.Count)
+  foreach ($n in $names) {
+    $pr = Get-VMProcessor -VMName $n
+    $limit = [int][Math]::Max(1, [Math]::Min(100, [Math]::Floor($share * $L / [Math]::Max(1, $pr.Count) * 100)))
+    $hostShare = [Math]::Round($pr.Count * $limit / 100 / $L, 3)
+    if ($dry) { "WOULD SET $n : $($pr.Count) vCPU at $limit% (= $hostShare of host; budget $($c.maxTotalShare) over $($names.Count) VMs)" }
+    else { Set-VMProcessor -VMName $n -Maximum $limit; "set $n : $($pr.Count) vCPU at $limit% (= $hostShare of host)" }
+  }
+}
+
 function Op-Create([string]$n) {
   if (Get-VM -Name $n -ErrorAction SilentlyContinue) { throw "VM exists: $n" }
   if (-not (Test-Path -LiteralPath $c.baseVhdx)) { throw 'no base image yet: build it first (lc vm base --iso <file in C:\lc-vms\iso>)' }
@@ -120,7 +140,8 @@ function Op-Create([string]$n) {
   Get-VMNetworkAdapter -VMName $n | Remove-VMNetworkAdapter
   Set-MemoryPlan $n
   Set-VMFirmware -VMName $n -EnableSecureBoot $(if ($c.secureBoot) { 'On' } else { 'Off' })
-  Set-VMProcessor -VMName $n -Count ([int]$c.cpuCount) -Maximum ([int]$c.cpuLimit) -Reserve 0 -RelativeWeight 50 -ExposeVirtualizationExtensions $false
+  $startLimit = if ($null -ne $c.startLimit) { [int]$c.startLimit } else { [int]$c.cpuLimit }
+  Set-VMProcessor -VMName $n -Count ([int]$c.cpuCount) -Maximum $startLimit -Reserve 0 -RelativeWeight 50 -ExposeVirtualizationExtensions $false
   Enable-VMIntegrationService -VMName $n -Name 'Guest Service Interface'
   Assert-Isolated $n
   Start-VM -Name $n
@@ -179,6 +200,7 @@ try {
   $n = [string]$p.name
   switch ($p.op) {
     'status' { Op-Status }
+    'rebalance' { Op-Rebalance ([string]$p.include) ([bool]$p.dry) }
     'hostfix' { if (Get-Command Get-VM -ErrorAction SilentlyContinue) { Set-HostSafe } }
     'create' { Op-Create $n }
     'start' {

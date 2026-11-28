@@ -31,7 +31,8 @@ export function decide(s, o) {
   const cpuQuiet = mins(s.now, s.lastCpuBusyAt);
   const gpuQuiet = mins(s.now, s.lastGpuBusyAt);
   const working = s.tasks > 0 || chatIdle < o.sleepIdleMin || s.claudeShells > 0;
-  const out = { holdAwake: o.keepAwakeWhileWorking && working, stopServer: false, stopLcVms: false, wantVmInfo: false, sleep: false, why: [] };
+  const uh = s.usageHold || null; // Claude usage-cap wait (usage.mjs activeHold): keep the PC awake, never sleep
+  const out = { holdAwake: (o.keepAwakeWhileWorking && working) || !!uh, stopServer: false, stopLcVms: false, wantVmInfo: false, sleep: false, why: [] };
   if (s.serverUp && taskIdle >= o.serverIdleMin) { out.stopServer = true; out.why.push(`no lc task for ${Math.round(taskIdle)} min`); }
   // lc VMs are stopped (not destroyed) once neither tasks nor chats have touched anything for the idle window.
   const quietEnough = taskIdle >= o.serverIdleMin && !working;
@@ -40,6 +41,7 @@ export function decide(s, o) {
   if (quietEnough && s.lcVmsRunning > 0 && !(s.leasedVms > 0)) out.stopLcVms = true;
   if (quietEnough && s.lcVmsRunning > 0 && s.leasedVms > 0) out.why.push(`${s.leasedVms} lc VM lease(s) active: VMs kept running`);
   const blockers = [];
+  if (uh) blockers.push(`Claude usage hold (${uh.source}) until ${new Date(uh.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${uh.note ? `: ${uh.note}` : ''}`);
   if (!o.sleepWhenIdle) blockers.push('sleepWhenIdle off');
   if (s.serverUp && !out.stopServer) blockers.push('local model in use');
   if (taskIdle < o.sleepIdleMin && !s.tasks) blockers.push(`LC work active ${Math.round(taskIdle)} min ago`);

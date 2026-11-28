@@ -18,11 +18,13 @@ import * as libt from './libtools.mjs';
 import * as kit from './testkit.mjs';
 import * as vmm from '../vm/vm.mjs';
 import * as vmb from '../vm/broker-client.mjs';
+import * as vmpool from './vmpool.mjs';
 import * as bt from './browsertools.mjs';
 import * as rt from './redteam.mjs';
 import * as qa from './qa.mjs'; // QA cards, findings ledger, lc qa
 import * as sg from './suggest.mjs'; // did-you-mean for error messages (read-only lookups)
 import * as pw from './power.mjs';
+import * as usg from './usage.mjs';
 import * as arch from './chatarchive.mjs';
 import * as lv2 from './loopv2.mjs';
 import * as ws from './waitstate.mjs';
@@ -861,6 +863,32 @@ const coordOpts = cfg => fleet.wrapOpts(cfg, HOME, { admissionHold: () => {
 }, admit: kvAdmit(cfg), cap: cfg.coordination?.maxActiveTasks ?? 10, share: cfg.coordination?.maxPerAgentWhenBusy ?? 4, noTaskWarnMin: cfg.coordination?.noTaskWarnMin ?? 5, claimTtlMin: cfg.coordination?.claimTtlMin ?? 120, maxAgeMs: 12 * 3600 * 1000 },
   () => ({ queued: coord.queueState(HOME, 12 * 3600 * 1000).entries.filter(e => e.state === 'queued').length,
     startLocal: cfg.autoStart === false || coord.readDrain(HOME) ? null : () => startServer(cfg, true) })); // fleet-hooks: cap/KV budget = sum over PCs that are up
+
+// ---------- adaptive VM pool (bin/vmpool.mjs): browser cards say "vm: pool" ----------
+const isPoolReq = meta => String(meta?.vm || '').toLowerCase() === 'pool';
+function poolDeps(cfg) {
+  const o = () => coordOpts(cfg);
+  return { withLock: coord.withLock, cfg, broker: { status: () => vmb.status(), op: x => vmb.op(x, 1200e3) },
+    entries: () => coord.queueState(HOME, o().maxAgeMs).entries,
+    llmFree: () => o().cap - coord.queueState(HOME, o().maxAgeMs).entries.filter(e => e.state === 'running').length,
+    waitReady: n => vmReady(n),
+    // create -> browser-prep for the waiting ticket's repo (a child lc process: prep takes minutes and must not block this one)
+    prep: (name, key, ticket) => new Promise(resolve => {
+      if (!ticket?.root) return resolve({ ok: false, err: 'no repo known for the waiting ticket' });
+      const l = vmm.readLeases(HOME); l[name] = { agent: 'pool', since: new Date().toISOString() }; vmm.writeLeases(HOME, l);
+      const c = spawn(process.execPath, [fileURLToPath(import.meta.url), 'vm', 'browser-prep', name.replace(/^lc-/, ''), '--repo', ticket.root], { windowsHide: true, env: { ...process.env, LC_AGENT: 'pool' } });
+      let out = ''; c.stdout.on('data', d => { out = (out + d).slice(-600); }); c.stderr.on('data', d => { out = (out + d).slice(-600); });
+      c.on('close', code => resolve({ ok: code === 0, err: out.trim().split(/\r?\n/).slice(-2).join(' ') }));
+      c.on('error', e => resolve({ ok: false, err: e.message }));
+    }) };
+}
+let POOL_TICKING = false;
+// Fire-and-forget: never blocks the caller (the open step can take minutes) and never overlaps itself in this process.
+function poolKick(cfg) {
+  if (POOL_TICKING || cfg.vmPool?.enabled === false || !vmb.installed()) return;
+  POOL_TICKING = true;
+  vmpool.tick(HOME, poolDeps(cfg)).catch(() => {}).finally(() => { POOL_TICKING = false; });
+}
 
 // allow globs -> claim paths: `test/**` and `src/*.ts` claim their folder, plain paths claim the file.
 export function allowToClaims(allow) {
@@ -2414,6 +2442,7 @@ export function changeGroups(root, since, pathFilter = [], maxLines = 500) {
   return groups.map(({ lines, first, ...g }) => g);
 }
 
+let RUN_FILL = false; // lc run --fill: every ticket of this run is in the low-priority fill class
 // Wrapper: coordination first (claims on this repo's workboard, then a machine-wide worker slot).
 async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
   const { meta } = parseTask(fs.readFileSync(taskFile, 'utf8'));
@@ -2430,13 +2459,14 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
     snapshotClaims(root, agent, claims);
   }
   let parked = !!cfg._startAfterWindow;
+  if (meta.role === 'browsertest' && isPoolReq(meta)) { opts.pool = () => ({ vms: vmpool.readyVms(vmpool.readState(HOME)) }); opts.onPoll = () => poolKick(cfg); }
   const checkAdmission = opts.admissionHold;
   opts.admissionHold = () => {
     const hold = checkAdmission();
     if (hold) parked = true;
     return hold;
   };
-  const takeSlot = () => coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root, dir: path.dirname(taskFile), ...(ropts.chain ? { chain: ropts.chain } : {}), ...(meta.role === 'browsertest' ? { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) } : {}) },
+  const takeSlot = () => coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root, dir: path.dirname(taskFile), ...(RUN_FILL || String(meta.priority || '').toLowerCase() === 'fill' ? { prio: 'fill' } : {}), ...(ropts.chain ? { chain: ropts.chain } : {}), ...(meta.role === 'browsertest' ? (isPoolReq(meta) ? { kind: 'browser', pool: true, poolKey: depsKey(root) } : { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) }) : {}) },
     w => { console.log(`  ${name}: queued at position ${w.position} (${w.running}/${opts.cap} running), est. wait ~${w.waitSec}s${w.hold ? `; DRAIN HOLD (${w.hold}): starts when it is released` : ''}`); });
   let slot, lease;
   for (;;) {
@@ -2450,6 +2480,7 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
   const redraw = () => coord.updateBoard(ropts.boardRoot || root, HOME, opts, () => {}).catch(() => {});
   try {
     await redraw();
+    if (meta.role === 'browsertest' && isPoolReq(meta)) ropts = { ...ropts, poolVm: coord.slotEntry(HOME, slot)?.vm || '' };
     const r = await SLOT_CTX.run({ slot, opts, usageLease: !!lease }, async () => {
       // A task parked overnight can obtain a slot after the watcher unloaded the model.
       if (parked && !fleet.enabled(cfg) && cfg.autoStart !== false && !(await isUp(cfg)) && !(await startServer(cfg, true, true))) throw new Error('LC model did not start after reopening');
@@ -2461,6 +2492,7 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
     // Model-driven test browsers never outlive their task (profile deleted with them).
     const b = OPEN_BROWSERS.get(taskFile); if (b) { OPEN_BROWSERS.delete(taskFile); await b.close(); }
     try { await lease?.end(); } finally { await coord.releaseSlot(HOME, slot); }
+    if (meta.role === 'browsertest') poolKick(cfg); // a pool VM was returned: idle/close rules
     await redraw();
   }
 }
@@ -2478,8 +2510,13 @@ function gateError(cfg, meta, root, agent) {
     if (!sc.ok) return `red-team task refused: ${sc.reason}`;
     if (meta.role === 'attacker' && !meta.vm) return 'attacker tasks run only inside a leased lc VM: add "vm: <name>"';
   }
+  const poolReq = isPoolReq(meta);
+  if (!poolReq && !meta.poolGranted) { try { if (meta.vm && vmpool.isPoolName(vmm.vmName(meta.vm))) return `${meta.vm} is an lc pool VM: pool VMs are lent only by the scheduler, write "vm: pool" in browser cards`; } catch {} }
+  if (poolReq && meta.role !== 'browsertest') return '"vm: pool" is only for browsertest cards (other roles name a VM leased to their agent)';
+  if (poolReq && /^(on|true|yes)$/i.test(String(meta.live || ''))) return '"vm: pool" cannot be used with "live: on" (a live dev server belongs to one named VM): name a leased VM instead';
   if (meta.role === 'browsertest') {
     if (!meta.vm) return 'browsertest runs only inside a leased lc VM: add "vm: <name>" (prepared with lc vm browser-prep) and "serve: <build folder, e.g. dist>" or "live: on"';
+    if (poolReq) { /* the VM is chosen at grant time; serve/build checks below still apply */ }
     if (/^(on|true|yes)$/i.test(String(meta.live || ''))) {
       let vn; try { vn = vmm.vmName(meta.vm); } catch (e) { return e.message; }
       const ls = readLive(vn);
@@ -2489,7 +2526,7 @@ function gateError(cfg, meta, root, agent) {
         if (!fs.existsSync(paths(path.resolve(root, t)).result)) return `with: ${t} has no staged result: run it first with: lc run ${t} --agent ${agent} (staged edits are not applied; with: reads the staged result)`;
       }
     } else {
-    try { if (checkVmsFor(root).includes(vmm.vmName(meta.vm)) || (readCheckPool().vms || []).some(v => v.name === vmm.vmName(meta.vm))) return `${meta.vm} is a shared check sandbox: build/serve browser tests reset their VM when they end, which would break other tasks' checks. Use "live: on" there, or another VM`; } catch {}
+    try { if (!poolReq && (checkVmsFor(root).includes(vmm.vmName(meta.vm)) || (readCheckPool().vms || []).some(v => v.name === vmm.vmName(meta.vm)))) return `${meta.vm} is a shared check sandbox: build/serve browser tests reset their VM when they end, which would break other tasks' checks. Use "live: on" there, or another VM`; } catch {}
     if (!meta.serve) return 'browsertest needs "serve: <folder>" (a static build such as dist; with "build: <npm script>" it is the build output folder), or "live: on"';
     try { bt.parseOrigin(meta.url || BROWSER_VM_URL); } catch (e) { return e.message; }
     const site = path.resolve(root, meta.serve);
@@ -2506,7 +2543,7 @@ function gateError(cfg, meta, root, agent) {
     }
     }
   }
-  if (meta.vm) {
+  if (meta.vm && !poolReq && !meta.poolGranted) {
     let name;
     try { name = vmm.vmName(meta.vm); } catch (e) { return e.message; }
     if (!vmm.leaseOk(HOME, name, agent, cfg.vm?.leaseTtlMin)) return `VM ${name} is not leased to agent ${agent} (no lease, expired, or held by another agent: see lc vm status): a Claude agent must run "lc vm open ${name} --agent ${agent}" first`;
@@ -2520,6 +2557,10 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
   const { meta, body } = parseTask(fs.readFileSync(taskFile, 'utf8'));
   const roleCfg = cfg.roles[meta.role];
   if (!roleCfg) return { task: taskFile, status: 'ERROR', error: `unknown role ${meta.role}${sg.hint(String(meta.role), Object.keys(cfg.roles))} (roles: ${Object.keys(cfg.roles).join(', ')}); fix "role:" in the task header` };
+  if (isPoolReq(meta) && meta.role === 'browsertest') {
+    if (!ropts.poolVm) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: 'vm: pool was granted no pool VM (scheduler error): see lc load' });
+    meta.vm = ropts.poolVm.replace(/^lc-/, ''); meta.poolGranted = true; // lent by the scheduler for this task only
+  }
   { const g = gateError(cfg, meta, root, agent); if (g) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: g }); }
   const exp = expandBody(body, root, path.dirname(taskFile));
   if (exp.errors.length) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: exp.errors.join('; ') });
@@ -3414,7 +3455,7 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
   }
   const log = m => { try { fs.appendFileSync(f.log, `${new Date().toISOString()} ${m}\n`); } catch {} };
   const h = pw.startHelper(), cpu = pw.cpuSampler();
-  let lastTaskAt = Date.now() - head, lastCpuBusyAt = once ? 0 : Date.now() - head, lastGpuBusyAt = once ? 0 : Date.now() - head, held = false, lastBlock = '', lastSig = null, lastRecycleAt = 0, lastVmIdleCheck = 0;
+  let lastTaskAt = Date.now() - head, lastCpuBusyAt = once ? 0 : Date.now() - head, lastGpuBusyAt = once ? 0 : Date.now() - head, held = false, lastBlock = '', lastSig = null, lastRecycleAt = 0, lastVmIdleCheck = 0, lastPoolAt = 0;
   const vmSeenAt = new Map();
   let lastHealthAt = 0, lowGpuTicks = 0, lastBusySig = null, busySince = Date.now(), stallSince = 0;
   const issues = {};
@@ -3461,6 +3502,8 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
           const sh = llamaSharedGB();
           set('spill', sh != null && sh > 2.5 ? `llama-server uses ${sh.toFixed(1)} GB shared GPU memory (VRAM spill: lower ctx/slots or close GPU apps)` : '');
         }
+        // VM pool: close idle pool VMs even when no task is polling (cheap: state file; a tick only when pool VMs exist)
+        if (!dry && now - lastPoolAt > 60000) { lastPoolAt = now; if (Object.keys(vmpool.readState(HOME).vms).length) poolKick(cfg); }
         // GPU underuse while tasks run (model on the CPU, misconfigured server)
         if (serverUp && tasks >= 2 && gpuPct != null && gpuPct < 30) lowGpuTicks++; else if (gpuPct != null && gpuPct >= 50) lowGpuTicks = 0;
         set('gpu', lowGpuTicks >= 3 ? `GPU ${gpuPct}% while ${tasks} tasks run (${lowGpuTicks} checks): model may be on the CPU or the server misconfigured` : '');
@@ -3481,6 +3524,7 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
       const chatAt = pw.lastChatActivity(o.activityDirs);
       const s = { now, serverUp, tasks: tasks + (act && act.busy ? 1 : 0), lastTaskAt, lastChatAt: chatAt ? chatAt - head : null, claudeShells: shells ? shells.length : 1,
         lastCpuBusyAt, lastGpuBusyAt: gpuPct == null && !lastGpuBusyAt ? null : lastGpuBusyAt,
+        usageHold: usg.activeHold(HOME, usg.usageOpts(cfg)),
         userIdleMin: Number.isFinite(idleMs) ? (idleMs + head) / 60000 : 0, vmsRunning: null, lcVmsRunning: 0,
         leasedVms: Object.values(vmm.readLeases(HOME)).filter(l => l && Date.now() - Date.parse(l.since) < (cfg.vm?.leaseTtlMin ?? vmm.VM_DEFAULTS.leaseTtlMin) * 60000).length };
       let d = pw.decide(s, o), vms = [];
@@ -3555,7 +3599,7 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
       if (!dry && d.stopLcVms) await stopLcVms(cfg, log);
       const status = { at: new Date(now).toISOString(), pid: process.pid, serverUp, serverBusy: act ? act.busy : null, lcTasks: tasks, modelIdleMin: Math.round((now - lastTaskAt) / 60000), cpuPct: Math.round(cpuPct), gpuPct: gpuPct == null ? null : Math.round(gpuPct), userIdleMin: Math.round(s.userIdleMin),
         chatIdleMin: s.lastChatAt ? Math.round((now - s.lastChatAt) / 60000) : null, claudeShells: (shells || []).map(k => `${k.pid} ${k.name}`),
-        vms: vms.map(v => `${v.name}${v.lc ? ' (lc)' : ''} ${v.state}`), holdingAwake: held, sleepBlockers: d.sleep ? [] : d.blockers };
+        vms: vms.map(v => `${v.name}${v.lc ? ' (lc)' : ''} ${v.state}`), usageHold: s.usageHold ? `${s.usageHold.source} until ${new Date(s.usageHold.until).toISOString()}${s.usageHold.note ? ' (' + s.usageHold.note + ')' : ''}` : null, holdingAwake: held, sleepBlockers: d.sleep ? [] : d.blockers };
       if (once) { console.log(JSON.stringify(status, null, 2)); console.log(d.sleep ? 'would sleep now (dry run: nothing done)' : `would not sleep: ${d.blockers.join('; ')}`); return 0; }
       try { fs.writeFileSync(f.status, JSON.stringify(status, null, 2)); } catch {}
       const block = d.sleep ? 'all idle' : `not sleeping: ${d.blockers.join('; ')}`;
@@ -3607,6 +3651,9 @@ const USAGE = `lc: local coding worker
   lc watch [status|start|stop|once] idle watcher (lc start launches it): keeps Windows awake while work runs, stops
                                     the model after power.serverIdleMin unused, sleeps the PC when nothing is running
                                     (once = one dry-run check that prints why it would or would not sleep)
+  lc usage [--json]                 Claude 5h/7d usage gauge (from the status line; says unknown/stale, never guesses)
+  lc usage hold --until <time> [--note T] | release   keep the PC awake while a Claude session waits for the usage reset
+                                    (--until: ISO time, HH:MM today/tomorrow, or "resets" = the gauge's 5h reset)
   lc run <task.md|dir|glob>... [--jobs N] [--root DIR]
                                     send tasks to the local model in parallel (starts the server if needed);
                                     stages diffs, never writes code
@@ -3616,7 +3663,7 @@ const USAGE = `lc: local coding worker
   lc apply <task.md|dir>... [--force] [--accept-spec-fail "<reason>"] [--accept-check-fail "<evidence>"]  (refuses spec-review FAIL / new sandbox-check FAIL without a reason)
                                     write verified changes into the project (re-checks every block)
   lc status <dir>                   one line per task in a wave
-  lc run <wave>... [--detach|--chain]  --detach: submit in the background and return at once; --chain: several independent waves back to back in one process
+  lc run <wave>... [--detach|--chain] [--fill]  --fill (or task front matter "priority: fill"): low-priority class, granted a slot only while no normal task waits machine-wide; --detach: submit in the background and return at once; --chain: several independent waves back to back in one process
   lc wait <wave...> [--settle] [--idle [--agent A]] [--steering [file]] [--any]
                                     ONE blocking command, works for ANY wave however it was started (foreground, plain background, --detach, another agent):
                                     done = every task has a result, nothing of the wave queued/running, review/triage/report steps finished.
@@ -3630,9 +3677,9 @@ const USAGE = `lc: local coding worker
   lc config [get|set|unset|lock|unlock|profile|path|validate|import]   view/edit settings (user.json); plain = summary with sources
   lc capacity                            how many leads / parallel waves / tasks per wave this machine supports, with sources
   lc calibrate [--quick] [--minutes N]   tune server settings (parallel, ctx, batch, KV cache, threads) for this GPU/RAM; or use lc gui
-  lc gui                            persistent live activity, availability, settings and calibration in the browser (local only)
+  lc gui | lc ui [--no-open] [--detach] [--shortcut]   persistent live activity, availability, settings and calibration in the browser (local only)
   lc setup skills                   render the harness skill files (setup.ps1 does the rest of the setup)
-  lc load [--json]                  machine-wide queue: running / queued / estimated wait for a new task
+  lc load [--json]                    machine-wide queue: running / queued / wait; per agent in flight + "LOW" flag for <2 in flight + idle slots (manager view; leads never check load)
   lc run ... --review               after the wave, two local reviewers (spec + bugs lenses) check every staged diff
   lc digest <wave>                  one screen: status, review verdicts, high/medium findings, which diffs to READ FULLY
   lc fix <task.md> [--note "..."] [--run] [--review]
@@ -3648,6 +3695,7 @@ const USAGE = `lc: local coding worker
   lc vm create|start|stop|reset|destroy <name>   (Claude only) isolated test VMs: no network, no GPU, no devices,
                                     CPU/RAM capped by the broker's protected config, differencing disk, clean checkpoint
   lc vm snapshot <name>             (Claude only) make the VM's current state its new reset point (prepared target)
+  lc vm pool [status|tick]            the adaptive browser VM pool (browser cards use "vm: pool")
   lc vm open|close|release <name> --agent N lease a VM to an agent: its tasks with "vm: <name>" (role vmtest) get in-VM tools
   lc vm base --iso <vmRoot>\\iso\\x.iso | --log | --delete   (once) the broker builds the read-only base image
   lc vm copy-in <name> <hostPath> [guestPath] | copy-out <name> <guestPath> <hostPath>   move files (no network)
@@ -3710,7 +3758,7 @@ Tasks live under <project>/.lc/ (auto-excluded from git).`;
 
 async function main(argv) {
   // Flags that take a value consume the next argument; everything else that is not --x is positional.
-  const VALUE_FLAGS = new Set(['session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept']);
+  const VALUE_FLAGS = new Set(['session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept', 'until']);
   for (const f of ['on', 'pull']) VALUE_FLAGS.add(f); // fleet-hooks
   const dd = argv.indexOf('--');
   const tail = dd >= 0 ? argv.slice(dd + 1) : [];
@@ -3766,7 +3814,7 @@ async function main(argv) {
     return sub ? 1 : 0;
   }
   if (cmd === 'calibrate') { const m = await lazyModule('calibrate', 'lc calibrate'); return m ? m.main(argv.slice(argv.indexOf('calibrate') + 1)) : 1; }
-  if (cmd === 'gui') { const m = await lazyModule('gui', 'lc gui'); return m ? m.main(argv.slice(argv.indexOf('gui') + 1)) : 1; }
+  if (cmd === 'gui' || cmd === 'ui') { const m = await lazyModule('gui', 'lc gui'); return m ? m.main(argv.slice(argv.indexOf(cmd) + 1)) : 1; }
   if (cmd === 'setup') {
     if (args[0] === 'skills') { const m = await lazyModule('render-skills', 'lc setup skills'); return m ? m.main(argv.slice(argv.indexOf('skills') + 1)) : 1; }
     console.log('lc setup only renders the skills (lc setup skills). Installing prerequisites, llama.cpp and the model is done by setup.ps1 in the repo root (re-run it; every step is skippable).');
@@ -3779,8 +3827,42 @@ async function main(argv) {
     if (fleet.fleetOpts(cfg).useLocal === false) return r;
   }
   if (cmd === 'health') { const ok = await health(cfg, !!flag('gen')); if (!ok) calibrationHint(cfg); return ok ? 0 : 1; }
-  if (cmd === 'start') { if (!(await isUp(cfg))) calibrationHint(cfg); return (await startServer(cfg, false)) ? 0 : 1; }
-  if (cmd === 'stop') { await shutdownAll(cfg, { vms: !flag('keep-vms') }); return 0; }
+  if (cmd === 'start') {
+    const wasUp = await isUp(cfg);
+    if (!wasUp) calibrationHint(cfg);
+    const ok = await startServer(cfg, false);
+    if (ok && !wasUp) { // the gui opens once per server start (gui.autoOpen, --no-gui, never in CI/tests/VMs)
+      try { const g = await import('./guilaunch.mjs'); const r = await g.autoOpenAfterStart(HOME, { serverKey: Date.now(), noGui: !!flag('no-gui') }); if (r.opened) console.log('lc gui opened: ' + g.guiUrl(r.st)); }
+      catch (e) { console.log('lc gui not opened: ' + e.message); }
+    }
+    return ok ? 0 : 1;
+  }
+  if (cmd === 'stop') { await shutdownAll(cfg, { vms: !flag('keep-vms') }); try { (await import('./guilaunch.mjs')).stopStarted(HOME); } catch {} return 0; }
+  if (cmd === 'usage') {
+    const uo = usg.usageOpts(cfg), sub = args[0];
+    const rec = usg.readJson(usg.usageFiles(HOME).state);
+    if (sub === 'hold') {
+      let until = null; const u = flag('until');
+      if (u === 'resets') until = rec && rec.five_hour && rec.five_hour.resetsAt;
+      else if (typeof u === 'string') {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(u);
+        if (m) { const d = new Date(); d.setHours(+m[1], +m[2], 0, 0); if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1); until = d.getTime(); }
+        else until = usg.toMs(u);
+      }
+      if (!until || until <= Date.now()) { console.log('lc usage hold: needs a future reset time. Fix: lc usage hold --until 21:50 [--note "waiting for cap reset"]  (or --until resets once the gauge has data; ISO time also works)'); return 2; }
+      usg.writeHold(HOME, { until, note: typeof flag('note') === 'string' ? flag('note') : '' });
+      console.log(`usage hold set until ${new Date(until).toLocaleString()} + ${uo.holdMarginMin} min margin: the idle watcher will not sleep the PC (lc usage release to end it early)`);
+      return 0;
+    }
+    if (sub === 'release') { const had = usg.readHold(HOME); usg.clearHold(HOME); console.log(had ? 'usage hold released' : 'no usage hold was set'); return 0; }
+    if (sub) { console.log('usage: lc usage [--json] | lc usage hold --until <time> [--note T] | lc usage release'); return 2; }
+    const g = usg.gauge(rec, uo), h = usg.activeHold(HOME, uo);
+    if (flag('json')) { console.log(JSON.stringify({ ...g, hold: h }, null, 2)); return 0; }
+    console.log(usg.gaugeLine(g));
+    if (h) console.log(`usage hold ACTIVE (${h.source}) until ${new Date(h.until).toLocaleString()}${h.note ? ': ' + h.note : ''}: the idle watcher will not sleep the PC`);
+    if (g.tier === 'hold') console.log('rule: write the HANDOFF resume point, record lead IDs in .lc/<job>/MANAGER.md, then lc usage hold --until resets and end the turn');
+    return 0;
+  }
   if (cmd === 'watch') {
     const sub = args[0] || 'status';
     const test = { headStartMin: +flag('head-start', 0) || 0, tickSec: +flag('tick', 0) || 0 };
@@ -3792,6 +3874,7 @@ async function main(argv) {
       const p = watcherPid();
       console.log(p ? `watcher running (pid ${p}); log: ${watchFiles().log}` : 'watcher not running (lc start launches it, or lc watch start)');
       try { if (p) console.log(fs.readFileSync(watchFiles().status, 'utf8')); } catch {}
+      { const h = usg.activeHold(HOME, usg.usageOpts(cfg)); console.log(h ? `Claude usage hold ACTIVE (${h.source}) until ${new Date(h.until).toLocaleString()}${h.note ? ': ' + h.note : ''}: the PC will not sleep (lc usage release to end)` : 'Claude usage hold: none'); }
       return 0;
     }
     console.log('usage: lc watch [status|start|stop|once]'); return 2;
@@ -3849,6 +3932,7 @@ async function main(argv) {
       console.log('CHAIN DONE: ' + codes.join(', '));
       return codes.some(c => !c.endsWith('=0')) ? 2 : 0;
     }
+    RUN_FILL = !!flag('fill');
     if (flag('detach')) {
       // Submit and return at once; a background runner does the work, `lc wait <dir>` collects the results.
       const marker = path.join(path.dirname(tasks[0]), '.lc-run.json');
@@ -3858,6 +3942,7 @@ async function main(argv) {
       if (flag('review')) childArgs.push('--review');
       if (flag('no-review')) childArgs.push('--no-review');
       if (flag('settle')) childArgs.push('--settle');
+      if (flag('fill')) childArgs.push('--fill');
       const { spawn } = await import('node:child_process');
       const fd = fs.openSync(log, 'w');
       const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', fd, fd], windowsHide: true });
@@ -4042,7 +4127,9 @@ async function main(argv) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const f = path.join(dir, `${stamp}-${text.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.md`);
     fs.writeFileSync(f, `---\nrole: ${cmd === 'ask' ? 'scout' : 'planner'}\nexplore: on\nthink: on\n---\n${cmd === 'ask' ? '# Question\n' : '# Goal\n'}${text}\n`);
+    const ah = coord.resolveAgent(flag('agent'));
     const r = await runTask(cfg, f, root, flag('agent'));
+    if (ah.hint) console.error(ah.hint);
     const answer = fs.existsSync(paths(f).out) ? fs.readFileSync(paths(f).out, 'utf8').trim() : '';
     if (!answer) { console.log(`no answer (${r.status}${r.error ? ': ' + r.error : ''})`); return 1; }
     if (cmd === 'ask') { console.log(answer + `\n-- local: ${r.tokens || 0} tokens, ${Math.round(r.seconds || 0)}s`); return 0; }
@@ -4097,6 +4184,7 @@ async function main(argv) {
     const lines = out.split(/\r?\n/);
     const key = [...new Set(lines.filter(l => /(error|fail|✖|✗|exception|assert|panic|not ok|cannot find|undefined is not)/i.test(l) && !/^\s*$/.test(l)).map(l => l.trim().slice(0, 220)))].slice(0, 25);
     const code = res.status ?? (res.error ? 1 : 0);
+    { const ah = coord.resolveAgent(flag('agent')); if (ah.hint) console.error(ah.hint); }
     console.log(`exit ${code}${ranOn}${res.error ? ' (' + res.error.message + ')' : ''}, ${Math.round((Date.now() - t0) / 1000)}s, ${lines.length} lines, full log: ${path.relative(process.cwd(), log)}`);
     if (key.length) console.log('key lines:\n  ' + key.join('\n  '));
     console.log('last lines:\n  ' + lines.filter(l => l.trim()).slice(-12).map(l => l.slice(0, 220)).join('\n  '));
@@ -4126,6 +4214,16 @@ async function main(argv) {
     if (name && /^(create|start|reset|exec|copy-in|copy-out|browser-prep|check-prep|snapshot|open)$/.test(sub)) { touchVm(name); setInterval(() => touchVm(name), 30000).unref(); }
     if (sub === 'live' && args[2]) { const ln = vmm.vmName(args[2]); touchVm(ln); setInterval(() => touchVm(ln), 30000).unref(); }
     const show = r => { console.log(r.ok ? (r.out || 'ok') : `${r.refused ? '' : 'failed: '}${r.err || r.out || 'unknown error'}`); return r.ok ? 0 : r.refused ? 3 : 1; };
+    if (sub === 'pool') {
+      // lc vm pool [status] | tick: the adaptive browser VM pool (bin/vmpool.mjs); config "vmPool": max, openAfterSec, idleStopMin, minUpMin, destroyAfterMin
+      const st = vmpool.readState(HOME), pc = vmpool.poolCfg(cfg);
+      if (args[1] === 'tick') { if (!vmb.installed()) { console.log('VM broker not installed'); return 1; } const r = await vmpool.tick(HOME, { ...poolDeps(cfg), gapMs: 0 }); console.log(r.error ? 'tick failed: ' + r.error : (r.done || []).join('; ') || 'nothing to do'); return r.error ? 1 : 0; }
+      console.log(vmpool.poolLine(st) + `  (open after ${pc.openAfterSec}s wait; idle stop ${pc.idleStopMin} min; min up ${pc.minUpMin} min; destroy after ${pc.destroyAfterMin} min stopped)`);
+      for (const [n, m] of Object.entries(st.vms)) console.log(`  ${n}: ${m.running ? (m.busy ? 'busy' : 'idle') : 'stopped'}, key ${m.key || '-'}`);
+      if (st.opening) console.log(`  opening ${st.opening.name}`);
+      if (st.reason) console.log(`  note: ${st.reason}`);
+      return 0;
+    }
     if (!sub || sub === 'status') {
       const h = await vmb.status();
       if (h.error) { console.log('VM broker: ' + h.error); return 1; }
@@ -4136,6 +4234,8 @@ async function main(argv) {
       for (const v of h.vms) console.log(`  ${v.name}: ${v.state}, ${v.count} vCPU @ ${v.limit}% (= ${(v.share * 100).toFixed(0)}% of host), ${v.memoryMB} MB, cpu now ${v.cpuUsage}%${leases[v.name] ? `, leased to ${leases[v.name].agent}` : ''}${v.violations.length ? `, ISOLATION VIOLATION: ${v.violations.join('; ')}` : ''}`);
       const a = h.admission;
       console.log(`a new VM (${(a.cpu.hostShare * 100).toFixed(0)}% CPU, ${h.limits.memoryMB} MB): ${a.ok ? 'can start now' : 'NOT now: ' + a.reasons.join('; ')}`);
+      if (h.headroom) console.log(`admission: ${h.limits.admission || 'nominal'}; measured CPU share ${(h.headroom.measuredShare * 100).toFixed(0)}% of the host; ${h.headroom.vmsThatFit} more VM(s) fit now`);
+      { const ps = vmpool.readState(HOME); if (Object.keys(ps.vms).length) console.log(vmpool.poolLine(ps, h.limits?.maxVms)); }
       return 0;
     }
     if (sub === 'base') {
@@ -4167,6 +4267,7 @@ async function main(argv) {
       return show(r);
     }
     if (sub === 'open') {
+      if (vmpool.isPoolName(name)) { console.log(`refused: ${name} is an lc pool VM, lent by the scheduler to browser cards with "vm: pool"; lease another VM`); return 3; }
       const agent = flag('agent') || process.env.LC_AGENT || 'main';
       const l = vmm.readLeases(HOME);
       if (l[name] && l[name].agent !== agent && Date.now() - Date.parse(l[name].since) < o.leaseTtlMin * 60000) { console.log(`refused: ${name} is leased to ${l[name].agent}`); return 3; }

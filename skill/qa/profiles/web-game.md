@@ -30,7 +30,7 @@ small crops, and {{HARNESS}} (lead) judges crops when vision is UNSURE.
 ## Iteration style ("let's fix this menu item")
 UI sections run as many short loops, one panel at a time: audit + explore -> findings -> lead triage -> coder task ->
 browsertest `with:` the coder task + re-audit -> apply -> repro-check committed -> next panel. Batch several panels per
-wave (`tasksPerWave` tasks, see `lc capacity`), keep each task to one panel and one viewport.
+wave (2-3 tasks in flight), keep each task to one panel and one viewport.
 
 ## Project-specific additions
 Read the project's CLAUDE.md for its own rules (e.g. e.g. a web game: mobile-readiness rule, "explain everything",

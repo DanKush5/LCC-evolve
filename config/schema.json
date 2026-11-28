@@ -833,6 +833,46 @@
       "help": "The maximum number of VMs to create.",
       "type": "int"
     },
+    "vmPool.enabled": {
+      "group": "VMs",
+      "label": "Browser VM pool",
+      "help": "Browser cards with vm: pool are served by lc-managed pool VMs that open and close on demand.",
+      "type": "bool"
+    },
+    "vmPool.max": {
+      "group": "VMs",
+      "label": "Pool max VMs",
+      "help": "Most pool VMs at once; 0 = the broker maxVms.",
+      "type": "int"
+    },
+    "vmPool.openAfterSec": {
+      "group": "VMs",
+      "label": "Open after wait",
+      "help": "A pool browser ticket waiting this long (all pool VMs busy, LLM slots free) opens another pool VM.",
+      "type": "int",
+      "unit": "s"
+    },
+    "vmPool.idleStopMin": {
+      "group": "VMs",
+      "label": "Idle stop",
+      "help": "A pool VM idle this long is stopped.",
+      "type": "int",
+      "unit": "min"
+    },
+    "vmPool.minUpMin": {
+      "group": "VMs",
+      "label": "Minimum up time",
+      "help": "Never close a pool VM within this long of opening it (hysteresis).",
+      "type": "int",
+      "unit": "min"
+    },
+    "vmPool.destroyAfterMin": {
+      "group": "VMs",
+      "label": "Destroy after stopped",
+      "help": "A pool VM stopped this long (or with a stale prep hash) is destroyed.",
+      "type": "int",
+      "unit": "min"
+    },
     "redteam.redactForClaude": {
       "group": "Red team",
       "label": "Redact for Claude",
@@ -850,6 +890,18 @@
       "label": "Extra programs",
       "help": "Additional programs allowed in lockdown mode.",
       "type": "list"
+    },
+    "gui.autoOpen": {
+      "group": "Dashboard",
+      "label": "Open dashboard on server start",
+      "help": "lc start opens the dashboard in your browser once when it starts the model server (never in CI, tests or VMs). Same as --no-gui per run.",
+      "type": "bool"
+    },
+    "gui.port": {
+      "group": "Dashboard",
+      "label": "Dashboard port",
+      "help": "Fixed local port (127.0.0.1) so the dashboard is reused instead of started twice. 0 picks a free port each time.",
+      "type": "int", "min": 0, "max": 65535
     },
     "power.serviceHours": {
       "group": "Power & idle",

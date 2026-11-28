@@ -301,6 +301,14 @@
     "secureBoot": false,
     "count": 3
   },
+  "vmPool": {
+    "enabled": true,
+    "max": 0,
+    "openAfterSec": 60,
+    "idleStopMin": 5,
+    "minUpMin": 10,
+    "destroyAfterMin": 240
+  },
   "redteam": {
     "redactForClaude": true,
     "maxLineChars": 200
@@ -337,6 +345,10 @@
       "benchDir": "tools/bench",
       "skills": {}
     }
+  },
+  "gui": {
+    "autoOpen": true,
+    "port": 47821
   },
   "power": {
     "serviceHours": "08:00-23:00",

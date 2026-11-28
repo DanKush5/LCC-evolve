@@ -151,6 +151,30 @@ create/destroy, never host access. Leases expire after 240 minutes. Inside its V
 | maxConcurrent | 6 | PowerShell operations the broker runs at once (broker config) |
 | watchSec | 5 | seconds between isolation checks of running lc VMs (one long-lived watcher) (broker config) |
 | watchdogMin | 10 | minutes between full sweeps (all lc VMs, also stopped ones) (broker config) |
+| admission | nominal | `nominal` = every running VM counts as cpuShare against maxTotalShare (fixed per-VM limit); `measured` = the measured CPU of the running lc VMs counts and the per-VM CPU limit is re-balanced on every start/stop (broker config; see 7b) |
+| vmStartEstimate | 0.05 | measured mode: host share assumed for a VM that is about to start (broker config) |
+| minVmShare | 0.1 | measured mode: per-VM CPU share floor; with maxTotalShare 0.6 at most 6 VMs run (broker config) |
+| vmPool.enabled | true | lc side (`config.json`): browser cards with `vm: pool` use lc-managed pool VMs `lc-pool-N` |
+| vmPool.max | 0 | most pool VMs at once; 0 = the broker's maxVms |
+| vmPool.openAfterSec | 60 | a pool browser ticket waiting this long (all pool VMs busy, LLM slots free, broker admission ok) opens one more VM |
+| vmPool.idleStopMin | 5 | a pool VM idle this long is stopped |
+| vmPool.minUpMin | 10 | hysteresis: no pool VM is closed within this long of opening |
+| vmPool.destroyAfterMin | 240 | a pool VM stopped this long, or whose deps hash is stale, is destroyed |
+
+### 7b. Adaptive admission (Phase 2: broker source, needs the owner's elevated install run)
+The pool (bin/vmpool.mjs) works without this and is capped by the nominal broker admission (3 VMs at 0.2 each against 0.6).
+`admission: "measured"` lets more small/idle VMs run: a VM may start while the measured 5-minute CPU average of the running lc VMs
+(sampled by the broker every 30 s) plus `vmStartEstimate` stays under `maxTotalShare`, host CPU load is under `maxHostCpuLoad`,
+free RAM after the start is at least `ramReserveMB`, and the VM count is within `maxVms`. On every start/stop the broker sets each
+running VM's CPU limit to `maxTotalShare / runningCount` (floor `minVmShare`), shrinking the others BEFORE the new one starts, so the sum of
+limits stays within the budget at every moment (the machine ceiling is still enforced by Hyper-V, not by lc). `lc vm status` / the broker
+`status` carry `headroom` (measured share, VMs that fit). Dry run of the rebalance plan: `{"op":"rebalance","dry":true}` to the broker (no change).
+Rollback: re-run the installer with `-Admission nominal`.
+
+**Owner admin step** (elevated PowerShell, once; keeps lcvmsvc's password and the VM login):
+`powershell -NoProfile -ExecutionPolicy Bypass -File <LC_HOME>mrokerinstall-broker.ps1 -Admission measured`
+(add the same `-ClientUser/-NodeExe/-VmRoot/...` arguments the first install used; `-WhatIf` previews). Then, as the normal user:
+`lc vm status` must show `admission: measured`; smoke: let the pool open 4 VMs at low load and check that the sum of the VMs' CPU limits is at most maxTotalShare.
 
 ## 8. Troubleshooting
 - `VM broker: the VM broker is not installed or not running`: run the installer (section 4); if it was installed,

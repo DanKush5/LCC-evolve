@@ -16,5 +16,8 @@
     "watchSec":  5,
     "memoryDynamic":  true,
     "memoryMinMB":  1024,
-    "memoryStartupMB":  2048
+    "memoryStartupMB":  2048,
+    "admission":  "nominal",
+    "vmStartEstimate":  0.05,
+    "minVmShare":  0.1
 }

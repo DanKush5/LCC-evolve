@@ -121,6 +121,11 @@ export function parseOutput(harness, stdout, lastMessage) {
 }
 
 // Run an agent via the harness CLI
+// lc's own claude -p children (Haiku group/verifier/triage) are short bursts: use the 5-minute prompt cache (write 1.25x
+// instead of 1h = 2x). An explicit FORCE_PROMPT_CACHING_5M/1H in the environment wins. Never touches the main session.
+export function childEnv(harness, env = process.env) {
+  return harness === 'claude-code' && env.FORCE_PROMPT_CACHING_5M === undefined && env.FORCE_PROMPT_CACHING_1H === undefined ? { ...env, FORCE_PROMPT_CACHING_5M: '1' } : env;
+}
 export async function runAgent({ role = 'checker', prompt, cwd, model, timeoutMs = 180000, tools = 'none', commands = [], harness, maxTurns, maxBudgetUsd }) {
   const resolved = harness ? { harness, model: model || resolveAgent(role).model } : resolveAgent(role);
   const { harness: h, model: m } = resolved;
@@ -151,7 +156,7 @@ export async function runAgent({ role = 'checker', prompt, cwd, model, timeoutMs
   return new Promise((resolve) => {
     try {
       fs.mkdirSync(cwd, { recursive: true });
-      child = spawn(bin, binEnv ? [binEnv, ...args] : args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      child = spawn(bin, binEnv ? [binEnv, ...args] : args, { cwd, env: childEnv(h), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       
       // Accumulate stdout/stderr as strings
       let out = '';

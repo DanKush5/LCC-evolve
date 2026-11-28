@@ -5,6 +5,7 @@
 // State is plain JSON guarded by lock files (O_EXCL), so concurrent `lc` processes cannot corrupt it.
 import fs from 'node:fs';
 import path from 'node:path';
+import * as vmpool from './vmpool.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -79,16 +80,41 @@ function pruneQ(q, maxAgeMs) {
 // adm = { budget, reserve } (tokens): KV admission control. Every running task counts at max(its measured context,
 // reserve); a queued task starts only if that sum plus its own reserve stays within budget (one task may always run).
 export function kvUsed(entries, reserve) { return entries.filter(e => e.state === 'running').reduce((a, e) => a + Math.max(e.ctx || 0, reserve || 0), 0); }
-export function grantable(entries, cap, share, adm) {
+// Dynamic fair share (pure): the number of tasks an agent may hold while others wait. `nAgents` counts agents with tickets
+// plus the caller; the configured share is the upper limit. Fill tickets do not make an agent count.
+export function dynShare(cap, share, nAgents) { return Math.min(share, Math.max(1, Math.ceil(cap / Math.max(1, nAgents)))); }
+// Manager capacity view (pure): per agent in flight (running + queued, fill tickets listed apart), leads below `min` in flight
+// are flagged LOW (the manager may give them work or add a lead), plus idle slots machine-wide. Leads never read this.
+export function capacityView(entries, cap, min = 2) {
+  const per = {};
+  for (const e of entries) { const a = (per[e.agent] ||= { running: 0, queued: 0, fill: 0 }); if (e.prio === 'fill') a.fill++; else a[e.state === 'running' ? 'running' : 'queued']++; }
+  const agents = Object.entries(per).map(([agent, v]) => ({ agent, ...v, inFlight: v.running + v.queued, low: v.running + v.queued < min }));
+  const running = entries.filter(e => e.state === 'running').length;
+  const idle = Math.max(0, cap - running);
+  const text = `idle slots ${idle}/${cap}; in flight: ${agents.length ? agents.map(a => `${a.agent} ${a.inFlight}${a.fill ? `+${a.fill} fill` : ''}${a.low ? ' LOW(<' + min + ')' : ''}`).join(', ') : 'none'}`;
+  return { agents, idle, text };
+}
+// Attribution: --agent flag, then LC_AGENT, else 'main' plus a hint for callers that forgot to name themselves.
+export function resolveAgent(flagVal, env = process.env) {
+  const agent = flagVal || env.LC_AGENT || 'main';
+  return { agent, hint: !flagVal && !env.LC_AGENT ? 'hint: no --agent given, so this shows as "main" on the board; pass --agent <your-name> (or set LC_AGENT)' : '' };
+}
+// pool = { vms: [{ name, key }] } ready pool VMs: a ticket with `pool: true` (browser card, `vm: pool`) is granted only when an idle
+// ready pool VM with its key exists; the VM is returned in out.assign[id] (the caller stamps it on the ticket as `vm`).
+export function grantable(entries, cap, share, adm, pool) {
   const running = entries.filter(e => e.state === 'running');
   let free = cap - running.length;
   let used = adm ? kvUsed(entries, adm.reserve) : 0, nrun = running.length;
   const per = {};
-  for (const e of running) per[e.agent] = (per[e.agent] || 0) + 1;
+  // fill class (priority: fill): granted only when no normal ticket is waiting; never counts against any agent's share
+  const isFill = e => e.prio === 'fill';
+  for (const e of running) if (!isFill(e)) per[e.agent] = (per[e.agent] || 0) + 1;
   // oldest chain first (loop v3: a follow-up call keeps its chain's start time); plain tasks: first come, first served
   const age = e => Date.parse(e.chain || e.enq) || 0;
-  const queued = entries.filter(e => e.state === 'queued').sort((a, b) => age(a) - age(b) || a.seq - b.seq);
-  const out = [];
+  const allQueued = entries.filter(e => e.state === 'queued').sort((a, b) => age(a) - age(b) || a.seq - b.seq);
+  const queued = allQueued.filter(e => !isFill(e));
+  const fills = allQueued.filter(isFill);
+  const out = []; Object.defineProperty(out, 'assign', { value: {}, enumerable: false }); // id -> lent pool VM (non-enumerable: deepEqual on the id list still works)
   // Browser scheduling (loop v5, T2): a ticket with kind 'browser' (browsertest in a leased VM) never takes more than ONE slot machine-wide while
   // coder tasks wait; when only browser tasks are queued, more may run, at most one per VM (a VM runs one browser task at a time).
   const isBr = e => e.kind === 'browser';
@@ -97,22 +123,29 @@ export function grantable(entries, cap, share, adm) {
   const vmBusy = new Set(running.filter(e => isBr(e) && e.vm).map(e => e.vm));
   // dynamic fair share: with N agents on the machine nobody is held below ceil(cap/N) (4 leads on 6 slots keep 1-2 each,
   // 2 agents 3 each; the configured share is the upper limit); a lone agent (nobody else waiting) fills every slot.
-  const nAgents = new Set(entries.map(e => e.agent)).size;
-  share = Math.min(share, Math.max(1, Math.ceil(cap / Math.max(1, nAgents))));
-  for (const e of queued) {
+  const nAgents = new Set(entries.filter(e => !isFill(e)).map(e => e.agent)).size;
+  share = dynShare(cap, share, nAgents);
+  const todo = queued.slice();
+  for (const e of [...todo, ...fills]) {
+    if (isFill(e) && todo.some(o => !out.includes(o.id))) break; // a normal ticket still waits: hold every fill ticket
     if (free <= 0) break;
     if (isBr(e)) {
       if (coderWaiting && brRunning >= 1) continue;
       if (e.vm && vmBusy.has(e.vm)) continue;
+      if (e.pool) {
+        const v = (pool?.vms || []).find(x => !vmBusy.has(x.name) && (!e.poolKey || x.key === e.poolKey));
+        if (!v) continue; // no idle prepared pool VM: wait (vmpool.tick opens one when the ticket has waited long enough)
+        out.assign[e.id] = v.name;
+      }
     }
     // work-conserving fair share: over its share an agent is held back only while the OTHER agents' waiting tickets
     // could use the free slots; spare slots nobody else can fill go to whoever has work (no idle GPU slots)
     const othersNeed = queued.filter(o => o.agent !== e.agent && !out.includes(o.id)).length;
-    if (othersNeed > 0 && (per[e.agent] || 0) >= share && free <= othersNeed) continue;
+    if (!isFill(e) && othersNeed > 0 && (per[e.agent] || 0) >= share && free <= othersNeed) continue;
     if (adm && nrun > 0 && used + adm.reserve > adm.budget) break; // FIFO: do not let smaller later tasks overtake
     if (adm) { used += adm.reserve; nrun++; }
-    out.push(e.id); per[e.agent] = (per[e.agent] || 0) + 1; free--;
-    if (isBr(e)) { brRunning++; if (e.vm) vmBusy.add(e.vm); }
+    out.push(e.id); if (!isFill(e)) per[e.agent] = (per[e.agent] || 0) + 1; free--;
+    if (isBr(e)) { brRunning++; if (e.vm) vmBusy.add(e.vm); else if (out.assign[e.id]) vmBusy.add(out.assign[e.id]); }
   }
   return out;
 }
@@ -159,9 +192,11 @@ export async function acquireSlot(home, opts, info, onWait) {
       if (!me) { q.seq = (q.seq || 0) + 1; me = { id, pid: process.pid, state: 'queued', seq: q.seq, enq: now(), ...info }; q.entries.push(me); }
       me.seen = now();
       const hold = readDrain(home) || opts.admissionHold?.();
-      if (!hold && grantable(q.entries, opts.cap, opts.share, opts.admit).includes(id)) {
+      const gr = hold ? [] : grantable(q.entries, opts.cap, opts.share, opts.admit, opts.pool ? opts.pool() : undefined);
+      if (!hold && gr.includes(id)) {
         const e = q.entries.find(x => x.id === id);
         e.state = 'running'; e.started = now();
+        if (gr.assign?.[id]) e.vm = gr.assign[id];
         writeJson(p.file, q);
         return { started: true };
       }
@@ -174,6 +209,7 @@ export async function acquireSlot(home, opts, info, onWait) {
     }
     if (r.started) return id;
     if (!told && onWait) { onWait(r); told = true; }
+    if (opts.onPoll) { try { opts.onPoll(r); } catch {} } // e.g. vmpool.tick for waiting pool tickets (not awaited by the hook)
     await sleep(1000);
   }
 }
@@ -222,6 +258,8 @@ export async function releaseSlot(home, id) {
     writeJson(p.file, q);
   });
 }
+// The ticket of a running task (the scheduler may have stamped a lent pool VM on it as `vm`).
+export function slotEntry(home, id) { return readQueue(slotPaths(home).file).entries.find(e => e.id === id) || null; }
 export function queueState(home, maxAgeMs) { return pruneQ(readQueue(slotPaths(home).file), maxAgeMs); }
 export function activeSlots(home, maxAgeMs) { return queueState(home, maxAgeMs).entries.filter(e => e.state === 'running'); }
 // Under-filled server: fewer than `min` tasks running with nothing queued for `minutes` while some agent holds claims.
@@ -245,8 +283,12 @@ export function loadSummary(home, opts) {
   const est = estimateWait(q, null, opts.cap);
   const newWait = running.length < opts.cap && !queued.length ? 0 : est.waitSec;
   const hold = readDrain(home);
-  return { drain: hold ? hold.reason : undefined, kvUsed: opts.admit ? kvUsed(q.entries, opts.admit.reserve) : undefined, kvBudget: opts.admit?.budget, running: running.length, queued: queued.length, cap: opts.cap, share: opts.share, avgTaskSec: Math.round(avgDuration(q)), newTaskWaitSec: newWait,
-    text: `${opts.admit ? `KV est ${Math.round(kvUsed(q.entries, opts.admit.reserve) / 1000)}k/${Math.round(opts.admit.budget / 1000)}k tokens | ` : ''}${hold ? `DRAIN HOLD (${hold.reason}; new tasks wait until it is released) | ` : ''}running ${running.length}/${opts.cap}${running.length ? ' (' + by(running) + ')' : ''} | queued ${queued.length}${queued.length ? ' (' + by(queued) + ')' : ''} | a new task would wait ~${newWait}s (avg task ${Math.round(avgDuration(q))}s) | fair share ${opts.share} per agent while others wait` };
+  const cv = capacityView(q.entries, opts.cap);
+  const pst = vmpool.readState(home), kvFull = !!(opts.admit && running.length && kvUsed(q.entries, opts.admit.reserve) + opts.admit.reserve > opts.admit.budget);
+  const waitTxt = queued.length ? vmpool.waitReasons(q.entries, pst, { kvFull, slotsFull: running.length >= opts.cap }) : '';
+  const poolTxt = Object.keys(pst.vms).length || queued.some(e => e.pool) ? vmpool.poolLine(pst) : '';
+  return { agents: cv.agents, idleSlots: cv.idle, drain: hold ? hold.reason : undefined, kvUsed: opts.admit ? kvUsed(q.entries, opts.admit.reserve) : undefined, kvBudget: opts.admit?.budget, running: running.length, queued: queued.length, cap: opts.cap, share: opts.share, avgTaskSec: Math.round(avgDuration(q)), newTaskWaitSec: newWait,
+    text: `${opts.admit ? `KV est ${Math.round(kvUsed(q.entries, opts.admit.reserve) / 1000)}k/${Math.round(opts.admit.budget / 1000)}k tokens | ` : ''}${hold ? `DRAIN HOLD (${hold.reason}; new tasks wait until it is released) | ` : ''}running ${running.length}/${opts.cap}${running.length ? ' (' + by(running) + ')' : ''} | queued ${queued.length}${queued.length ? ' (' + by(queued) + ')' : ''} | a new task would wait ~${newWait}s (avg task ${Math.round(avgDuration(q))}s) | fair share ${opts.share} per agent while others wait | ${cv.text}${waitTxt ? ' | ' + waitTxt : ''}${poolTxt ? ' | ' + poolTxt : ''}`, waitReasons: waitTxt, poolLine: poolTxt };
 }
 
 // ---------- delegation audit (who wrote the code: local model or the agent by hand) ----------

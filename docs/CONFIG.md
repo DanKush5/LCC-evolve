@@ -110,7 +110,21 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
-| loop | v4 | v4, v3, v2 | The loop version to use (v4, v3, or v2) |
+| loop | v4 | v5, v4, v3, v2 | The loop version to use (v5 lean, v4, v3, or v2) |
+| loopV5.writerMaxTokens | 32000 | integer | Maximum tokens for the single v5 writer |
+| loopV5.writerExploreCalls | 30 | integer | How many repo reads the v5 writer may make |
+| loopV5.graceReads | 6 | integer | Tool calls in a closing answer that are served as reads instead of failing |
+| loopV5.temperature | 0.6 | number | Sampling temperature of the v5 writer |
+| loopV5.fixRounds | 1 | integer | Writer fix rounds after failing checks |
+| loopV5.maxChainTokens | 300000 | integer | Local token budget per v5 task |
+| loopV5.maxAttempts | 3 | integer | Repeated failures before a task stops |
+| loopV5.cards | true | boolean | Attach repo knowledge cards from .lc/know/ by path |
+| loopV5.cardsMaxChars | 5000 | integer | Maximum characters of attached cards |
+| loopV5.haikuGroup | true | boolean | One checker pass per group of diffs that reviews and edits drafts |
+| loopV5.groupMax | 5 | integer | Maximum tasks per checker group |
+| loopV5.groupWindowSec | 60 | integer | Seconds finished tasks wait to be batched into one checker pass (no wave barrier) |
+| loopV5.groupTimeoutSec | 900 | integer | Seconds allowed for one checker group pass |
+| loopV5.groupMaxDiffChars | 60000 | integer | Maximum diff characters sent to a checker group |
 | loopV4.candidates | 2 | integer | The number of candidate responses to generate |
 | loopV4.smallCandidates | 1 | integer | The number of small candidate responses to generate |
 | loopV4.retryCandidates | 3 | integer | The number of retry candidate responses to generate |
@@ -191,6 +205,12 @@ Subsections:
 | vm.maxToolCalls | 60 | integer | The maximum number of tool calls allowed in VMs |
 | vm.secureBoot | false | boolean | Whether secure boot is enabled for VMs |
 | vm.count | 3 | integer | The maximum number of VMs to create |
+| vmPool.enabled | true | boolean | Browser cards with vm: pool are served by lc-managed pool VMs that open and close on demand |
+| vmPool.max | 0 | integer | Most pool VMs at once; 0 = the broker maxVms |
+| vmPool.openAfterSec | 60 | integer | A pool browser ticket waiting this long (all pool VMs busy, LLM slots free) opens another pool VM |
+| vmPool.idleStopMin | 5 | integer | A pool VM idle this long is stopped |
+| vmPool.minUpMin | 10 | integer | Never close a pool VM within this long of opening it (hysteresis) |
+| vmPool.destroyAfterMin | 240 | integer | A pool VM stopped this long (or with a stale prep hash) is destroyed |
 
 
 ## Browser testing
@@ -216,10 +236,13 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
+| power.serviceHours | 08:00-23:00 | string | Daily hours in this PC's local time. The drain period closes admission before the end. Use HH:MM-HH:MM or leave empty for all day |
+| power.drainMinutes | 10 | integer | Minutes before the end of service hours to stop accepting new work and let admitted work finish |
+| power.dailyActiveMinutes | 0 | integer | Shared across concurrent LC work on this PC. New work waits after the budget is reached. Zero means unlimited |
 | power.enabled | true | boolean | Whether power management is enabled |
 | power.serverIdleMin | 30 | integer | The minimum idle time in minutes before the server powers down |
-| power.sleepWhenIdle | false | boolean | Whether to put the system to sleep when idle |
-| power.sleepIdleMin | 30 | integer | The minimum idle time in minutes before the system sleeps |
+| power.sleepWhenIdle | true | boolean | Whether to put the system to sleep when idle |
+| power.sleepIdleMin | 30 | integer | The Windows idle watcher requires at least 30 minutes of inactivity before sleep |
 | power.keepAwakeWhileWorking | true | boolean | Whether to keep the system awake while work is in progress |
 | power.cpuBusyPct | 25 | integer | The CPU busy percentage threshold for power management |
 | power.gpuBusyPct | 15 | integer | The GPU busy percentage threshold for power management |
@@ -251,7 +274,7 @@ Subsections:
 | improve.analystModel | null | string | The model used for analysis |
 | improve.timeoutSec | 300 | integer | Timeout for improvement operations |
 | improve.measureMinChats | 2 | integer | Minimum chats to measure improvement |
-| improve.humanOnly | ["setup/**","vm/**","config/profiles/**","bin/agentcli.mjs","bin/improve*.mjs","bin/power.mjs","bin/redteam.mjs","bin/lockdown*","skill/redteam/**","test/improve*.mjs","install.ps1","setup.ps1","**/*lockdown*","**/*secret*"] | list | File globs that require human approval; the self-improver may never change these |
+| improve.humanOnly | ["setup/**","vm/**","config/profiles/**","bin/agentcli.mjs","bin/improve*.mjs","bin/power.mjs","bin/redteam.mjs","bin/lockdown*","skill/redteam/SCOPE.md","test/improve*.mjs","install.ps1","setup.ps1","**/*lockdown*","**/*secret*"] | list | File globs that require human approval; the self-improver may never change these |
 | improve.distill.enabled | true | boolean | Allow skill distillation / new-skill runs |
 | improve.distill.minFailRate | 0.3 | number | Category first-pass failure rate that triggers distillation |
 | improve.distill.minLessons | 5 | integer | Lessons+suggestions per category within the window that trigger distillation |
@@ -264,7 +287,7 @@ Subsections:
 | improve.distill.noopAbove | 0.9 | number | Baseline held-out pass rate above which nothing is done |
 | improve.distill.maxDiffLines | 150 | integer | Changed-line cap for a distilled skill rewrite (replaces maxDiffLines for distill only) |
 | improve.distill.benchDir | tools/bench | string | Benchmark directory for distillation |
-| improve.distill.skills | {} | object | Map of category to skill file relative to repo |
+| improve.distill.skills | {} | list | Map of category to skill file relative to repo (e.g. {"testing":"skill/local-coder/ref/TESTING.md"}) |
 | sections.auto | true | boolean | Whether sections are created automatically |
 | sections.maxFileLines | 1500 | integer | The maximum number of lines in a file before it's split |
 | sections.minOversized | 3 | integer | The minimum number of oversized sections before splitting |

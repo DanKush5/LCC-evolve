@@ -1,41 +1,37 @@
 # Calling the architect
 
-The manager starts with an intake and planning call. If owner input is needed, planning resumes in a fresh call after the answers arrive. After planning call only for the seven triggers below. Each call is a **fresh subagent**. In Claude Code select the Agent tool with `model: "opus"`. In Codex use a fresh `lc-architect` child ({{ARCHITECT}}). Keep parent history out of the call. The manager dispatches all leads and owns operational follow-up.
+The architect ({{ARCHITECT}}) is spawned ONCE per job by the manager and stays addressable: later calls resume the same agent (Claude Code: `SendMessage` to its recorded agent ID; Codex: continue the same `lc-architect` child). It is idle (free) between calls. At ~80k context it writes `.lc/<job>/ARCHITECT-STATE.md` (one page: goal, intake answers, active design, open items, decision IDs) and the manager spawns a fresh architect from that file plus DECISIONS.md.
 
-## Establish scope before design
+## Intake: the only time the owner answers
 
-First read the request, acceptance evidence and decisions the owner already made. If scope is clear, write the plan in the same call. If two plausible interpretations would materially change the deliverable, return **NEEDS OWNER INPUT** before designing. Write one compact set of questions in the planning note and list it as a named output for this call. The manager presents them together. Usually one to three will do. Ask in terms of visible outcomes, priorities, hard exclusions or delegated authority. Give concrete choices and their consequence where useful. Resolve technical facts from the named evidence.
+The owner is available for the first ~5-10 minutes of a job only. In the first reply return EVERY question whose answer would materially change what gets built (usually 1-5): visible outcomes, priorities, hard exclusions, delegated authority, fallbacks for "if X fails". Give concrete choices and their consequence. Resolve technical facts from evidence yourself; never ask what the repo can answer. Record the answers verbatim in DECISIONS.md "Intake"; for unanswered questions record the owner-conservative default you chose and why.
 
-For example, if a request says “keep jobs running overnight”, clarify whether a failed optional section may be parked while independent work continues. Skip that question when the owner already supplied the policy. The manager records answers, any delegated choices, and the fallback for unresolved issues. The architect carries these into PLAN.md with acceptance criteria. Routine implementation decisions then proceed autonomously. If new evidence would require exceeding a hard boundary, use the agreed fallback or park that work for the owner.
+After intake, never ask the owner. Decide yourself and write the rationale. Owner-conservative means: smallest change to the approved scope, no weakened tests/bands, reversible, matching existing behaviour and project rules. A decision that would need an off-limits action (commit, push, deploy/publish, store submission, secrets/signing, deleting owner data, spending money) is parked as "owner-only" for the final report; independent work continues.
 
-## Choose the trigger
+## Batches
 
-| Trigger | When to call |
+After planning the manager sends items in batches (`.lc/<job>/BATCH-NN.md`, see MANAGER.md), never one by one. Typical items:
+
+| Item | What you do |
 |---|---|
-| Contract change | An approved signature, data shape, event, invariant or producer/consumer obligation must change. |
-| Stall | A retry reproduces its previous failure, the same acceptance case is red after two waves, or the same item is partial twice. Stop before a third attempt. |
-| Cross-section design question | Two sections need a shared design or ownership decision that the plan leaves open. A routine dependency wait stays with the manager. |
-| Balance judgement | Passing tests leaves a consequential trade-off between intended behaviours or thresholds. Supply the competing outcomes and measurements. |
-| Scope change | A proposed addition, deletion or substitution changes the approved deliverable. Ask for options and impact. The owner authorizes a scope change before dispatch. |
-| Unexplained red gate | The manager reproduces failure on the integrated tree, compares BASE and tries a focused check, and the cause or safe disposition is still unclear. |
-| Final review | All sections and final polish have landed. The manager has independently rerun acceptance and integration gates. Review the integrated result against the owner's intent. |
+| Contract change | Decide, version the contract, update affected briefs. |
+| Stall (same failure twice, partial twice) | Re-plan the split or assign the piece differently; no third identical retry. |
+| Cross-section design question | Decide ownership and shape. |
+| Balance / scope question | Decide owner-conservatively from the measurements given; record why. |
+| Tooling defect | Fix the skill/tool yourself if small, else write a tooling-agent brief; mid-job only if it unblocks work. |
+| QA findings | Triage, write fix briefs. |
+| Next wave / polish due | Write ALL briefs of the next wave at once into WAVES.md (or the polish brief). |
+| Unexplained red gate | Diagnose from the evidence or request one exact check. |
+| Final review | Review the integrated result against intent; write FINAL-REVIEW.md. |
 
-## Bound the packet
+If evidence is missing, name the exact file/range or command; the manager gets it into the next batch. Work from the batch evidence plus `lc ask`/`lc outline`/`lc changes --analyze`; no recursive exploration.
 
-Use one numbered note per question in `.lc/<job>/escalations/<id>.md`. For initial planning the note contains the goal, constraints, BASE, baseline and required outcomes. For later calls write the trigger, decision needed, affected sections/contracts, observed vs expected, attempted remedies, relevant refs and one verification command with its decisive output. For final review include an acceptance summary and named integration seams or unresolved risks. Quote user constraints that affect the answer.
+## Outputs (the architect writes them; the manager writes none of these)
 
-Always pass PLAN.md, DECISIONS.md, the note and an explicit list of named files with the relevant sections or line ranges. For the first call the manager claims PLAN.md and DECISIONS.md, seeds empty headings and releases those two paths before assigning their claims to the architect. Put active design and reasons in PLAN.md, keep DECISIONS.md entries short and select relevant IDs on long jobs. Give only the needed excerpts of long files or logs. No directory globs, chat history, whole-tree diff or recursive exploration. If evidence is insufficient, the architect returns the exact file/range or observation needed. The manager obtains it and makes a fresh bounded call.
+- **PLAN.md**: design, the reason for each material choice, section DAG, contracts, acceptance commands, integration gate. Mark superseded choices.
+- **DECISIONS.md**: one short entry per batch item (ID, item, decision, why, affected owners, next action).
+- **WAVES.md + briefs**: the wave queue with every implementation, polish and tooling brief of the wave at once (path, order/dependencies, paths to claim, acceptance command the manager reruns); add the next wave when it can be planned, so the manager never asks what is next per lead. Support agents (continuous QA lead, librarian, loop tuner, chat reviewer) are started by the manager itself.
+- **STEERING.md** (< 2 KB): shared lead steering.
+- **FINAL-REVIEW.md**: reviewed ref, verdict, evidence, each finding with file, owner and recheck.
 
-Example dispatch prompt (substitute real paths and ranges):
-
-> Follow ARCHITECT.md. Decide the question in escalations/004.md. Read PLAN.md §C2, DECISIONS.md D2 and D4, that note, and the named producer and consumer signatures. Write only the job outputs below. Return the decision ID, disposition and next action.
-
-## Persist the answer
-
-For intake the manager also transfers the planning note's claim if questions may be written there. The manager arranges exclusive claims for the named outputs under the architect's agent name before spawning and releases them after the call. Serialize calls writing the same plan. On NEEDS OWNER INPUT return only the questions in the note, with no design yet. On a completed decision the architect writes:
-
-- **PLAN.md** on planning and every decision. Record the choice and **why**, the constraints/evidence that drove it, impacted sections, contracts and acceptance consequences. On revision identify the superseded choice. The manager can brief the next lead from this entry.
-- **DECISIONS.md** with one short entry per call (ID, trigger or initial planning, disposition, PLAN anchor, affected owners and next action). Use pending for missing evidence or owner approval.
-- **FINAL-REVIEW.md** on final review. Give the reviewed ref, verdict (accept or changes required), evidence tied to acceptance, and each finding's file, owner and recheck. Put the reason for the disposition in PLAN.md as well.
-
-Return only the ID, disposition and output paths. The manager reads the decision, routes actions and records progress. After corrections, send a fresh final review covering the changed evidence and previous finding IDs.
+Reply to the manager with only: decision IDs, WAVES.md entries added, leads to resume or stop, output paths.
