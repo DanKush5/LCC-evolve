@@ -49,10 +49,12 @@ test('streamed GPU samples combine devices once per interval across partial chun
   assert.equal(result.length, 1);
 });
 
-test('viewers share a snapshot and fleet summaries use a one-minute cadence', async () => {
+test('viewers share a snapshot and fleet summaries use a one-minute cadence', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),'lc-history-'));
+  t.after(() => fs.rm(home,{recursive:true,force:true}));
   let time = 10, samples = 0, reads = 0, pulls = 0;
   const snapshot = createActivity({
-    home: 'kit', root: path.resolve('project'), now: () => time,
+    home, root: path.resolve('project'), now: () => time,
     queue: () => ({ entries: [], cap: 2, hold: null }), speed: () => ({ tps: null }),
     host: { read: () => ({ sampleCount: ++samples }), stop() {} },
     remote: async () => { pulls++; return []; }, records: async () => { reads++; return {}; },

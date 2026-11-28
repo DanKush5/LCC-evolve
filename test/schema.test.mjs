@@ -27,9 +27,9 @@ assert.ok(schema.keys.locked, 'locked key missing');
 // 3. Every schema key is valid
 const validTypes = ['int', 'number', 'bool', 'string', 'enum', 'path', 'list', 'map'];
 const tunableSet = new Set([
-  'server.ctx', 'server.parallel', 'server.threads', 'server.ngl', 'server.flashAttn',
+  'server.cacheReuseTokens', 'server.ctx', 'server.parallel', 'server.threads', 'server.ngl', 'server.flashAttn',
   'server.batch', 'server.ubatch', 'server.kvUnified', 'server.cacheTypeK', 'server.cacheTypeV',
-  'server.cacheRamMB', 'coordination.maxActiveTasks', 'orchestration.leads', 'orchestration.tasksPerWave',
+  'server.cacheRamMB', 'compact.thresholdTokens', 'limits.maxVramPct', 'coordination.maxActiveTasks', 'orchestration.leads', 'orchestration.tasksPerWave',
   'orchestration.parallelWaves', 'power.recycleAboveGB', 'power.recycleGrowthGB'
 ]);
 

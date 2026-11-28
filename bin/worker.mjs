@@ -13,11 +13,14 @@ import './nowindow.mjs'; // hidden child windows + this node on PATH for job com
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import https from 'node:https';
+import { resolveConfig } from './config.mjs';
+import { identity } from './fleet-identity.mjs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHostSampler } from './host-samples.mjs';
-import { beginWork, localPolicy, serviceStatus, withFleetLimit } from './availability.mjs';
+import { beginWork, savedSettings, localPolicy, serviceStatus, withFleetLimit } from './availability.mjs';
 import * as fleet from './fleet.mjs';
 
 export const WORKER_DEFAULTS = {
@@ -36,10 +39,16 @@ export function workerOpts(cfg) {
   return { ...WORKER_DEFAULTS, ...w, name: w.name || os.hostname(), jobs: { ...WORKER_DEFAULTS.jobs, ...(w.jobs || {}) }, autoPause: { ...WORKER_DEFAULTS.autoPause, ...(w.autoPause || {}) } };
 }
 const pauseFile = home => path.join(home, 'state', 'worker-pause.json');
+export const blockFile = home => path.join(home, 'state', 'fleet-access-blocked');
+export const isBlocked = home => fs.existsSync(blockFile(home));
 export function readPause(home) { try { const p = JSON.parse(fs.readFileSync(pauseFile(home), 'utf8')); return p && p.mode ? p : null; } catch { return null; } }
 export function setPause(home, p) {
   fs.mkdirSync(path.dirname(pauseFile(home)), { recursive: true });
-  if (p) fs.writeFileSync(pauseFile(home), JSON.stringify({ ...p, at: new Date().toISOString() })); else fs.rmSync(pauseFile(home), { force: true });
+  if (p) {
+    const tmp = pauseFile(home) + '.' + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify({ ...p, at: new Date().toISOString() }));
+    fs.renameSync(tmp, pauseFile(home));
+  } else fs.rmSync(pauseFile(home), { force: true });
 }
 
 // ---------- pure checks (exported for tests) ----------
@@ -85,6 +94,7 @@ export function gameCandidate(samples, { gpu3dPct, exclude }) {
 // deps (from lc.mjs): { startServer(cfg, quiet), stopServer(cfg), isUp(cfg), serverActivity(cfg), ensureWatcher(cfg) }
 export async function runWorker(cfg, home, deps, { log = m => console.log(`${new Date().toISOString()} ${m}`) } = {}) {
   const o = workerOpts(cfg);
+  const startupSettings = savedSettings(home);
   const hostSamples = deps.hostSamples || createHostSampler();
   const key = fleet.readKey(home, { worker: o });
   if (key.length < 32) { log(`no fleet key: create one on the orchestrator (lc fleet key) and copy ${o.keyFile} to this PC`); return 1; }
@@ -101,22 +111,48 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
   // ----- pause enforcement (pause file written by lc worker pause/stop/resume, or by auto-pause) -----
   const killTree = pid => { try { if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore' }); else process.kill(-pid); } catch {} };
   const enforce = async () => {
-    const p = readPause(home);
+    const saved = readPause(home);
+    const p = isBlocked(home) && saved?.mode !== 'blocked' ? { mode: 'blocked', at: 'revoked' } : saved;
     const sig = p ? `${p.mode}@${p.at}` : 'none';
     if (sig === applied) return;
+
     applied = sig;
     if (!p) { log('resumed: taking model requests and jobs again'); return; }
     log(`paused (${p.mode}${p.reason ? ': ' + p.reason : ''})`);
-    if (p.mode === 'now' || p.mode === 'game') { if (o.model && (await deps.isUp(cfg))) { deps.stopServer(cfg); log('model stopped (VRAM freed)'); } }
-    if (p.mode === 'now') for (const j of jobs.values()) if (!j.done) { j.killed = 'stopped by lc worker stop'; killTree(j.pid); }
-    try { const s = readPause(home); if (s) fs.writeFileSync(pauseFile(home), JSON.stringify({ ...s, applied: true })); applied = `${s.mode}@${s.at}`; } catch {}
+    if (['now','game','day','blocked'].includes(p.mode) && o.model && await deps.isUp(cfg)) {
+      if (isBlocked(home) || readPause(home)?.at === p.at) {
+        await deps.stopServer(cfg);
+        log('model stopped (VRAM freed)');
+      }
+    }
+    if (['now','blocked'].includes(p.mode)) for (const j of jobs.values()) if (!j.done) { j.killed = 'stopped by lc worker stop'; killTree(j.pid); }
+    try {
+      const current = readPause(home);
+      if (current?.at === p.at && current.mode === p.mode) {
+        const tmp = pauseFile(home) + '.' + process.pid;
+        fs.writeFileSync(tmp, JSON.stringify({ ...p, applied:true }));
+        fs.renameSync(tmp,pauseFile(home));
+      }
+    } catch {}
   };
 
   // ----- model proxy -----
   const ensureModel = async (admitted = false) => {
+    if (isBlocked(home) || readPause(home)) return false;
     if (await deps.isUp(cfg)) return true;
+    if (isBlocked(home) || readPause(home)) return false;
+    if (cfg.home && !starting) {
+      const updated = resolveConfig({home});
+      cfg.server = updated.server;
+      cfg.baseUrl = process.env.LC_BASE_URL || 'http://' + cfg.server.host + ':' + cfg.server.port;
+    }
     if (!starting) starting = (async () => { log('model requested: starting llama-server'); return deps.startServer(cfg, true, admitted); })().finally(() => { starting = null; });
-    return starting;
+    const ready = await starting;
+    if (isBlocked(home) || ['day','now','game','blocked'].includes(readPause(home)?.mode)) {
+      if (ready) await deps.stopServer(cfg);
+      return false;
+    }
+    return ready;
   };
   const proxy = (req, res, body) => new Promise(resolve => {
     const u = new URL(cfg.baseUrl + req.url);
@@ -139,7 +175,8 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
 
   // ----- jobs -----
   const runCmd = (cwd, cmd, j) => new Promise(resolve => {
-    const child = spawn(cmd, { cwd, shell: true, windowsHide: true, env: { ...process.env, LC_FLEET_JOB: '1' } });
+    if (j.killed || isBlocked(home)) return resolve(1);
+    const child = spawn(cmd, { cwd, shell: true, detached: process.platform !== 'win32', windowsHide: true, env: { ...process.env, LC_FLEET_JOB: '1' } });
     j.pid = child.pid;
     if (o.jobs.priority === 'below-normal') { try { os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {} }
     const add = d => { j.out += d.toString('utf8'); if (j.out.length > 32e6) j.out = j.out.slice(0, 4e6) + '\n[... output trimmed by lc worker ...]\n' + j.out.slice(-16e6); };
@@ -217,8 +254,10 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
     req.on('data', c => { n += c.length; if (n > max) { reject(new Error('body too large')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject);
   });
+  const localWorkerPower = () => fleet.workerPowerAllowed(cfg, home);
   let badAuth = 0, badAuthAt = 0;
-  const server = http.createServer(async (req, res) => {
+  const server = o.tls ? https.createServer(identity(home,'worker')) : http.createServer();
+  server.on('request', async (req, res) => {
     try {
       if (!keyOk(req.headers.authorization, key)) {
         if (Date.now() - badAuthAt > 60000) { badAuth = 0; badAuthAt = Date.now(); }
@@ -226,18 +265,27 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
         await new Promise(r => setTimeout(r, Math.min(5000, badAuth * 250)));
         return send(res, 401, { error: 'bad key' });
       }
+      const removedRole = startupSettings.worker && !savedSettings(home).worker;
+      if (isBlocked(home) || removedRole) return send(res, 403, { error: 'Fleet access revoked locally', revoked: true });
       const u = new URL(req.url, 'http://x');
-      if (req.method === 'GET' && u.pathname === '/telemetry') return send(res, 200, hostSamples.read());
+      if (req.method === 'GET' && u.pathname === '/telemetry') {
+        if (!u.searchParams.has('dashboard')) return send(res,200,hostSamples.read());
+        const serverUp = o.model && await deps.isUp(cfg);
+        const usage = serverUp && deps.serverActivity ? await deps.serverActivity(cfg) : null;
+        return send(res, 200, { ...hostSamples.read(), slots: usage?.busyCount ?? inflight, capacity: o.model ? usage?.capacity ?? cfg.server?.parallel ?? null : 0,
+          serverUp, allowWake:fleet.workerWakeAllowed(cfg,home), model: o.model, paused: readPause(home)?.mode || null, canPowerOff: process.platform === 'win32' && localWorkerPower() });
+      }
       const pause = readPause(home);
       const policy = localPolicy(cfg, home);
       const availability = serviceStatus(home, policy);
       if (req.method === 'GET' && u.pathname === '/status') {
+        const configured = cfg.home ? resolveConfig({home}) : cfg;
         let model = { disabled: !o.model };
         if (o.model) {
           const up = await deps.isUp(cfg), act = up ? await deps.serverActivity(cfg) : null;
-          model = { up, starting: !!starting, slots: cfg.server?.parallel, ctx: cfg.server?.ctx, vision: !!cfg.server?.vision, busy: act?.busyCount ?? (act?.busy ? 1 : 0) };
+          model = { up, starting: !!starting, slots: act?.capacity ?? configured.server?.parallel, ctx: configured.server?.ctx, vision: !!cfg.server?.vision, busy: act?.busyCount ?? (act?.busy ? 1 : 0) };
         }
-        return send(res, 200, { name: o.name, version: 1, paused: pause, availability, model, jobs: { enabled: o.jobs.enabled, running: running(), max: o.jobs.max, cpus: os.cpus().length, cpu: os.cpus()[0]?.model, freeMemGB: +(os.freemem() / 1073741824).toFixed(1) }, inflight, uptimeSec: Math.round(process.uptime()) });
+        return send(res, 200, { name: o.name, version: 1, allowWake:fleet.workerWakeAllowed(cfg,home), calibrated:configured.calibrationStatus, throughput:configured.calibrationReport?.bench?.genTps, paused: pause, availability, model, jobs: { enabled: o.jobs.enabled, running: running(), max: o.jobs.max, cpus: os.cpus().length, cpu: os.cpus()[0]?.model, freeMemGB: +(os.freemem() / 1073741824).toFixed(1) }, inflight, uptimeSec: Math.round(process.uptime()) });
       }
       if (req.method === 'POST' && u.pathname.startsWith('/v1/')) {
         if (!o.model) return send(res, 404, { error: 'this worker does not serve a model' });
@@ -246,13 +294,45 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
         const reqLimit = req.headers['x-lc-active-minutes'];
         const lease = await beginWork(home, withFleetLimit(localPolicy(cfg, home), reqLimit == null ? 0 : Number(reqLimit)));
         if (lease.denied) return send(res, 503, { error: lease.denied.reason });
-        if (readPause(home)) { await lease.end(); return send(res, 503, { error: 'worker paused' }); }
+        if (isBlocked(home) || readPause(home)) { await lease.end(); return send(res, 503, { error: 'worker paused' }); }
         inflight++; touch();
         try {
           if (!(await ensureModel(true))) return send(res, 503, { error: 'model failed to start on ' + o.name });
+          if (isBlocked(home) || readPause(home)?.mode === 'day') { deps.stopServer(cfg); return send(res, 503, { error: 'Worker paused locally' }); }
           await proxy(req, res, body);
         } finally { inflight--; touch(); await lease.end(); }
         return;
+      }
+      if (req.method === 'POST' && u.pathname === '/control/revoke') {
+        fs.writeFileSync(blockFile(home),'blocked');
+        setPause(home, {mode:'blocked',reason:'Enrollment revoked'});
+        res.once('finish',()=>server.closeAllConnections()); await enforce(); return send(res,200,{ok:true});
+      }
+      if (req.method === 'POST' && u.pathname === '/control/resume') {
+        if (pause?.mode !== 'day' || availability.phase !== 'open') return send(res,409,{error:'Worker is outside its service window or locally paused'});
+        setPause(home,null);
+        return send(res,200,{ok:true});
+      }
+      if (req.method === 'POST' && u.pathname === '/control/start') {
+        if (!o.model || availability.phase !== 'open' || (pause && pause.mode !== 'day')) return send(res, 409, { error: pause?.reason || availability.reason || 'Model unavailable' });
+        if (pause?.mode === 'day') setPause(home, null);
+        const ok = await ensureModel();
+        if (isBlocked(home) || readPause(home)) { deps.stopServer(cfg); return send(res, 409, { error: 'Worker paused locally' }); }
+        return send(res, ok ? 200 : 503, { ok, error: ok ? undefined : 'Model failed to start' });
+      }
+      if (req.method === 'POST' && u.pathname === '/control/stop') {
+        if (pause && pause.mode !== 'day') return send(res, 409, { error: pause.reason || 'Worker paused locally' });
+        setPause(home, { mode: 'day', reason: 'Off until explicitly resumed' });
+        await enforce();
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && u.pathname === '/control/power-off') {
+        if (!localWorkerPower() || process.platform !== 'win32') return send(res, 403, { error: 'Remote shutdown is disabled locally' });
+        const activity = o.model && await deps.isUp(cfg) && await deps.serverActivity?.(cfg);
+        if (activity?.busy || activity?.busyCount || running() || inflight || starting) return send(res, 409, { error: 'Worker is busy' });
+        if (isBlocked(home) || !localWorkerPower()) return send(res,403,{error:'Remote shutdown is disabled locally'});
+        const r = spawnSync('shutdown.exe', ['/s', '/t', '0'], { windowsHide: true, timeout: 5000 });
+        return send(res, r.status === 0 ? 200 : 500, r.status === 0 ? { ok: true } : { error: 'Windows refused shutdown' });
       }
       if (req.method === 'POST' && u.pathname === '/model/start') return send(res, 200, { ok: o.model && !pause && availability.phase === 'open' ? await ensureModel() : false });
       if (req.method === 'POST' && u.pathname === '/model/stop') { if (o.model) deps.stopServer(cfg); return send(res, 200, { ok: true }); }
@@ -262,6 +342,8 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
       }
       if (req.method === 'POST' && u.pathname.startsWith('/sync/')) {
         const b = JSON.parse((await readBody(req, 160 * 1048576)).toString('utf8')); // one 64 MB file as base64 + a full batch
+        const removedRole = startupSettings.worker && !savedSettings(home).worker;
+      if (isBlocked(home) || removedRole) return send(res, 403, { error: 'Access revoked' });
         if (!validRepo(b.repo)) return send(res, 400, { error: 'bad repo id' });
         const dir = path.join(wsRoot, b.repo);
         fs.mkdirSync(dir, { recursive: true });
@@ -314,7 +396,7 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
         const lease = await beginWork(home, withFleetLimit(localPolicy(cfg, home), b.dailyActiveMinutes));
         if (lease.denied) return send(res, 503, { error: lease.denied.reason });
         // Another request may have acquired a job slot during the ledger write.
-        if (running() >= o.jobs.max || readPause(home)) {
+        if (running() >= o.jobs.max || isBlocked(home) || readPause(home)) {
           await lease.end();
           return send(res, 429, { error: 'worker busy or paused' });
         }
@@ -352,7 +434,7 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
   await deps.ensureWatcher?.(cfg);
 
   // ----- timers: activity heartbeat, pause enforcement, auto-pause, finished-job cleanup -----
-  const heart = setInterval(() => { writeAct(); enforce().catch(() => {}); for (const [id, j] of jobs) if (j.done && Date.now() - j.endedAt > 3600e3) jobs.delete(id); }, 3000);
+  const heart = setInterval(() => { writeAct(); if (isBlocked(home) && (inflight || running())) server.closeAllConnections(); enforce().catch(() => {}); for (const [id, j] of jobs) if (j.done && Date.now() - j.endedAt > 3600e3) jobs.delete(id); }, 3000);
   let apTimer = null, hits = 0;
   if (o.autoPause.enabled && process.platform === 'win32') {
     apTimer = setInterval(() => {

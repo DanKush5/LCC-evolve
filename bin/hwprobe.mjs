@@ -135,7 +135,7 @@ export function probeHardware(opts = {}) {
     } catch (e) {
       // Fallback to os.cpus()
       const cpus = os.cpus();
-      const totalThreads = cpus.reduce((sum, cpu) => sum + (cpu.threads || 0), 0);
+      const totalThreads = cpus.length;
       result.cpu = {
         name: 'unknown',
         cores: Math.floor(totalThreads / 2) || 1,
@@ -145,9 +145,9 @@ export function probeHardware(opts = {}) {
   } else {
     // Non-Windows: use os.cpus() with cores = threads/2
     const cpus = os.cpus();
-    const totalThreads = cpus.reduce((sum, cpu) => sum + (cpu.threads || 0), 0);
+    const totalThreads = cpus.length;
     result.cpu = {
-      name: 'unknown',
+      name: cpus[0]?.model || 'unknown',
       cores: Math.floor(totalThreads / 2) || 1,
       threads: totalThreads,
     };
@@ -158,8 +158,10 @@ export function probeHardware(opts = {}) {
   result.freeRamMB = Math.round(os.freemem() / (1024 * 1024));
   
   // Write cache
-  fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-  fs.writeFileSync(cacheFile, JSON.stringify(result, null, 2));
+  if (opts.persist !== false) {
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    fs.writeFileSync(cacheFile, JSON.stringify(result, null, 2));
+  }
   
   return result;
 }

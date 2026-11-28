@@ -26,6 +26,7 @@ function Step-Prereqs {
   # b. git (warn only)
   if (-not (Test-HasCommand git)) { Write-Warn2 'git not found (needed for most coding work): winget install --id Git.Git -e' } else { Write-Info 'git: found' }
 
+  if ($script:InstallRole -eq 'orchestrator') { return }
   # c. NVIDIA GPU
   $script:Gpu = $null; $script:Backend = 'cpu'
   if (Test-HasCommand nvidia-smi) {
@@ -53,6 +54,13 @@ function Step-Prereqs {
 
 function Step-Profile {
   $home_ = Get-LcHome
+  if ($script:InstallRole) {
+    Invoke-Action -Desc "configure $script:InstallRole role" -Action {
+      $n = Find-Node
+      & $n (Join-Path $home_ 'bin\setup-role.mjs') $script:InstallRole
+      if ($LASTEXITCODE -ne 0) { throw 'failed to save install role' }
+    }
+  }
   # a. profile
   $profiles = @()
   foreach ($f in @(Get-ChildItem -Path (Join-Path $home_ 'config\profiles') -Filter *.json -File -ErrorAction SilentlyContinue | Sort-Object Name)) {
@@ -64,7 +72,7 @@ function Step-Profile {
   if ($script:ProfileArg) {
     $chosen = $profiles | Where-Object { $_.name -eq $script:ProfileArg } | Select-Object -First 1
     if (-not $chosen) { throw "unknown profile '$($script:ProfileArg)'. Available: $(($profiles | ForEach-Object { $_.name }) -join ', ')" }
-  } elseif (-not $script:Unattended) {
+  } elseif (-not $script:Unattended -and $script:InstallRole -ne 'worker') {
     for ($i = 0; $i -lt $profiles.Count; $i++) { Write-Host ("  {0}) {1}" -f ($i + 1), $profiles[$i].label) }
     $a = Read-Host "Provider profile [1-$($profiles.Count), default 1]"
     $n = 1; if ($a -match '^\d+$' -and [int]$a -ge 1 -and [int]$a -le $profiles.Count) { $n = [int]$a }
@@ -77,11 +85,16 @@ function Step-Profile {
   # b. harness CLI
   $cli = 'claude'; $install = 'npm install -g @anthropic-ai/claude-code'
   if ($script:Harness -eq 'codex') { $cli = 'codex'; $install = 'npm install -g @openai/codex' }
-  if (Test-HasCommand $cli) { Write-Info "$cli CLI: found" }
+  if ($script:InstallRole -eq 'worker') { Write-Info 'worker uses no provider CLI' }
+  elseif (Test-HasCommand $cli) { Write-Info "$cli CLI: found" }
   elseif (Confirm-Choice -Prompt "The $cli CLI is missing. Install it now ($install)?" -Default $false) {
     Invoke-Action -Desc $install -Action { & cmd.exe /c $install }
   } else { Write-Warn2 "$cli CLI not installed. Install it later: $install" }
 
+  if ($script:InstallRole -eq 'orchestrator') {
+    Invoke-Action -Desc "use provider $script:Profile" -Action { $null = Invoke-LcNode @('config','profile',$script:Profile) }
+    return
+  }
   # c. model
   $cat = Read-JsonFile (Join-Path $home_ 'config\models.json')
   $vramGB = 0; if ($script:Gpu -and $script:Backend -eq 'cuda') { $vramGB = [math]::Floor($script:Gpu.VramMB / 1024) }
@@ -101,7 +114,7 @@ function Step-Profile {
       Write-Warn2 "no catalogue model fits this machine comfortably; using $($pick.Name), expect it to be slow"
       $fit = @($pick)
     }
-    $default = $fit | Where-Object { $_.Name -eq 'qwen3.5-9b' } | Select-Object -First 1
+    $default = $fit | Where-Object { $_.Name -eq 'ornith-1.5-9b' } | Select-Object -First 1
     if (-not $default) { $default = $fit | Sort-Object { [double]$_.Value.minVramGB } | Select-Object -Last 1 }
     $pick = $default
     if (-not $script:Unattended -and $fit.Count -gt 1) {

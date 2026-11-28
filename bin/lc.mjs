@@ -2,6 +2,7 @@
 // lc: local-coder worker CLI. Zero dependencies (Node >= 18).
 // The local model never touches the repo: it only returns SEARCH/REPLACE blocks.
 // `lc run` stages them as a diff, `lc apply` writes them after the orchestrator verified the diff.
+import { serverActivity } from './model-activity.mjs';
 import './nowindow.mjs'; // first: hide every child console window on Windows (they stole focus)
 import os from 'node:os';
 import fs from 'node:fs';
@@ -42,6 +43,7 @@ import * as fcli from './fleetcli.mjs';
 import * as cfgm from './config.mjs'; // layered config (defaults/models/profile/calibration/user.json)
 import { lockedMsg } from './configcmd.mjs';
 
+import { calibrationActive } from './calibration-state.mjs';
 import { beginWork, localPolicy, savedSettings, serviceStatus, withWork } from './availability.mjs';
 
 const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -762,12 +764,14 @@ async function postLocal(cfg, route, body) {
   }
 }
 async function postJsonOnce(cfg, route, body) {
-  const http = await import('node:http');
   const u = new URL(cfg.baseUrl + route);
+  const http = await import(u.protocol === 'https:' ? 'node:https' : 'node:http');
+  const tls = cfg.apiKey?.ca ? { ca:cfg.apiKey.ca, servername:'lc-fleet' } : {};
+  const token = cfg.apiKey?.token ?? cfg.apiKey;
   const data = Buffer.from(JSON.stringify(body));
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: {
-      'content-type': 'application/json', 'content-length': data.length, ...(cfg.fleetMinuteLimit ? { 'x-lc-active-minutes': cfg.fleetMinuteLimit } : {}), ...(cfg.apiKey ? { authorization: 'Bearer ' + cfg.apiKey } : {}) } }, res => {
+    const req = http.request({ ...tls, hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: {
+      'content-type': 'application/json', 'content-length': data.length, ...(cfg.fleetMinuteLimit ? { 'x-lc-active-minutes': cfg.fleetMinuteLimit } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}) } }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('end', () => {
@@ -860,7 +864,7 @@ const coordOpts = cfg => fleet.wrapOpts(cfg, HOME, { admissionHold: () => {
   if (fleet.enabled(cfg)) return null;
   const a = availability(cfg);
   return a.phase === 'open' ? null : a;
-}, admit: kvAdmit(cfg), cap: cfg.coordination?.maxActiveTasks ?? 10, share: cfg.coordination?.maxPerAgentWhenBusy ?? 4, noTaskWarnMin: cfg.coordination?.noTaskWarnMin ?? 5, claimTtlMin: cfg.coordination?.claimTtlMin ?? 120, maxAgeMs: 12 * 3600 * 1000 },
+}, admit: kvAdmit(cfg), cap: cfg.coordination?.maxActiveTasks ?? 10, share: cfg.coordination?.maxPerAgentWhenBusy ?? 4, noTaskWarnMin: cfg.coordination?.noTaskWarnMin ?? 5, claimTtlMin: cfg.coordination?.claimTtlMin ?? 45, maxAgeMs: 12 * 3600 * 1000 },
   () => ({ queued: coord.queueState(HOME, 12 * 3600 * 1000).entries.filter(e => e.state === 'queued').length,
     startLocal: cfg.autoStart === false || coord.readDrain(HOME) ? null : () => startServer(cfg, true) })); // fleet-hooks: cap/KV budget = sum over PCs that are up
 
@@ -3182,6 +3186,7 @@ async function startServer(cfg, quiet, admitted = false) {
 async function startServerInner(cfg, quiet, admitted) {
   // fleet-hooks: an orchestrator without its own model (useLocal false) only needs some worker PC up (wakes them)
   if (fleet.enabled(cfg) && fleet.fleetOpts(cfg).useLocal === false) { const ok = await fleet.ensureAvailable(cfg, HOME, { log: quiet ? () => {} : console.log }); if (ok) await ensureWatcher(cfg); return ok; }
+  if (calibrationActive(HOME)) { console.log('Local model calibration is running'); return false; }
   const allowed = availability(cfg);
   if (allowed.phase !== 'open' && !admitted && !SLOT_CTX.getStore()?.usageLease) {
     if (fleet.enabled(cfg)) return fleet.ensureAvailable(cfg, HOME, { log: quiet ? () => {} : console.log });
@@ -3346,17 +3351,6 @@ async function ensureWatcher(cfg, extra = []) {
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'watch', 'run', ...extra], { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
   console.log(`idle watcher started (pid ${child.pid}): stops the model after ${o.serverIdleMin} min unused${o.sleepWhenIdle ? `, sleeps the PC after ${o.sleepIdleMin} min with nothing running` : ''} (lc watch status)`);
-}
-
-// What the server itself is doing, whoever sent the request (lc or not): busy = a slot is processing now;
-// sig = the task ids per slot, so a request that started and finished between two checks still shows as use.
-async function serverActivity(cfg) {
-  try {
-    const r = await fetch(cfg.baseUrl + '/slots', { headers: { authorization: 'Bearer ' + cfg.apiKey }, signal: AbortSignal.timeout(10000) });
-    const j = await r.json();
-    if (!Array.isArray(j)) return null;
-    return { busy: j.some(x => x.is_processing), sig: j.map(x => x.id_task ?? '').join(',') };
-  } catch { return null; }
 }
 
 // headStartMin (test mode): every idle clock starts that many minutes in, so the full sleep path can be exercised
@@ -3836,6 +3830,12 @@ async function main(argv) {
       catch (e) { console.log('lc gui not opened: ' + e.message); }
     }
     return ok ? 0 : 1;
+  }
+  if (cmd === 'dashboard-server' && ['start','stop','restart'].includes(args[0])) {
+    if (cfg.fleet?.enabled && cfg.fleet.useLocal === false) { console.log('This orchestrator uses remote models'); return 1; }
+    if (args[0] !== 'start') stopServer(cfg);
+    if (args[0] === 'stop') return 0;
+    return await startServer(cfg, false) ? 0 : 1;
   }
   if (cmd === 'stop') { await shutdownAll(cfg, { vms: !flag('keep-vms') }); try { (await import('./guilaunch.mjs')).stopStarted(HOME); } catch {} return 0; }
   if (cmd === 'usage') {

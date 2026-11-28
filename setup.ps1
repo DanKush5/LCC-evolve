@@ -8,7 +8,7 @@ Options:
   -Unattended       no questions, take the defaults (profile anthropic, best model for your GPU; installs nothing
                     that needs consent: winget/CLI installs, Claude/Codex settings merge are asked with their default)
   -WhatIf           print the plan, change nothing, download nothing
-  -Profile <name>   anthropic | openai          -Model <id>   a key of config\models.json
+  -Profile <name>   single | worker | orchestrator (legacy provider names anthropic and openai also work)          -Model <id>   a key of config\models.json
   -Uninstall [-Purge]   remove PATH entry, rendered skills, settings added by setup; -Purge also user.json/models/runtime
 Every step is idempotent: re-run the script any time (see docs\SETUP.md).
 #>
@@ -27,6 +27,8 @@ $script:LcHome = $PSScriptRoot
 $script:WhatIf = [bool]$WhatIf
 $script:Unattended = [bool]$Unattended
 $script:ProfileArg = $Profile
+$script:InstallRole = ''
+if ($Profile -in 'single','worker','orchestrator') { $script:InstallRole = $Profile; $script:ProfileArg = $env:LC_SETUP_PROVIDER }
 $script:ModelArg = $Model
 $script:Purge = [bool]$Purge
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -43,6 +45,19 @@ foreach ($s in $skipSet) {
   if ($known -notcontains $s) { throw "unknown step '$s' in -Skip. Valid: $($known -join ', ')" }
 }
 
+$existing = Read-JsonFile (Join-Path $script:LcHome 'user.json')
+if (-not $script:InstallRole -and -not $Uninstall) {
+  if ($existing -and $existing.fleet.enabled -and $existing.fleet.useLocal -eq $false) { $script:InstallRole = 'orchestrator' }
+  elseif ($existing -and $null -ne $existing.worker) { $script:InstallRole = 'worker' }
+  elseif (-not $existing -and -not $Unattended -and -not $WhatIf) {
+    $answer = Read-Host 'Install role: single, orchestrator (no local model), or worker [single]'
+    if ($answer -and $answer -notin 'single','worker','orchestrator') { throw 'Choose single, worker or orchestrator.' }
+    $script:InstallRole = if ($answer) { $answer } else { 'single' }
+  }
+}
+if ($existing.profile -and -not $script:ProfileArg) { $script:ProfileArg = $existing.profile }
+if ($script:InstallRole -eq 'orchestrator') { $skipSet += 'Models','Runtime','Vm' }
+if ($script:InstallRole -eq 'worker') { $skipSet += 'Permissions','Browser','Vm' }
 if ($Uninstall) {
   Write-Step 1 'Uninstall'
   Invoke-Uninstall -Purge:$script:Purge
@@ -72,7 +87,7 @@ $steps = @(
 # Steps that need the choices made by Prereqs/Profile get them from the saved config when those two are skipped.
 # Steps 3+ need the choices from Prereqs/Profile; when those are skipped take them from user.json / defaults.
 $uj = Read-JsonFile (Join-Path $script:LcHome 'user.json')
-if (-not $script:ModelId) { $script:ModelId = if ($uj -and $uj.server -and $uj.server.model) { [string]$uj.server.model } else { 'qwen3.5-9b' } }
+if (-not $script:ModelId) { $script:ModelId = if ($uj -and $uj.server -and $uj.server.model) { [string]$uj.server.model } else { 'ornith-1.5-9b' } }
 if (-not $script:Backend) { $script:Backend = if ($uj -and $uj.server -and $uj.server.backend -and $uj.server.backend -ne 'auto') { [string]$uj.server.backend } else { 'cpu' } }
 if (-not $script:Harness) { $script:Harness = if ($uj -and $uj.profile -eq 'openai') { 'codex' } else { 'claude-code' } }
 $i = 0
@@ -81,7 +96,7 @@ foreach ($s in $steps) {
   Write-Step $i $s.t
   if ($skipSet -contains $s.n) { Write-Info "skipped (-Skip $($s.n))"; continue }
   try { & $s.f }
-  catch { Write-Warn2 "step $($s.n) failed: $($_.Exception.Message)"; Write-Info "fix it and re-run: setup.ps1 (finished steps are skipped quickly) or -Skip $($s.n)"; if ($s.n -in 'Prereqs', 'Profile') { throw } }
+  catch { Write-Warn2 "step $($s.n) failed: $($_.Exception.Message)"; Write-Info "fix it and re-run: setup.ps1 (finished steps are skipped quickly) or -Skip $($s.n)"; if ($script:Unattended -or $s.n -in 'Prereqs', 'Profile') { throw } }
 }
 Write-Host ''
 Write-Host 'setup finished.' -ForegroundColor Green

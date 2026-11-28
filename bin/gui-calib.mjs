@@ -1,7 +1,10 @@
-import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
+import { createHostSampler } from './host-samples.mjs';
+import { undoCalibration, stage, onBattery } from './calibration-state.mjs';
+import { readUser, resolveConfig } from './config.mjs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import os from 'node:os';
+const run = promisify(execFile);
 let _cache = null;
 
 export function createCalibrator(home) {
@@ -16,6 +19,7 @@ export function createCalibrator(home) {
     error: null,
     controller: null,
     running: false,
+    samples: [],
   };
 
   async function available() {
@@ -30,11 +34,14 @@ export function createCalibrator(home) {
     }
   }
 
-  async function start({ mode, minutes }) {
+  async function start({ mode, minutes, consent }) {
+    if (mode === 'sweep' && consent !== true) return {status:400,body:{error:'Confirm the high-load sweep first'}};
+    if (resolveConfig({home}).fleet?.enabled && resolveConfig({home}).fleet.useLocal === false) return {status:409,body:{error:'Calibrate each worker locally'}};
     if (state.running) return { status: 409, body: { error: 'calibration already running' } };
     if (!(await available())) return { status: 503, body: { error: 'calibration is not installed' } };
     if (mode !== 'quick' && mode !== 'sweep') return { status: 400, body: { error: 'mode must be quick or sweep' } };
-    const mins = Math.max(1, Math.min(120, minutes ?? 20));
+    const mins = Number(minutes ?? 30);
+    if (!Number.isFinite(mins) || mins < 1 || mins > 120) return {status:400,body:{error:'Choose 1–120 minutes'}};
     state.state = 'running';
     state.mode = mode;
     state.startedAt = new Date().toISOString();
@@ -50,12 +57,36 @@ export function createCalibrator(home) {
       state.nextIndex++;
     };
     const ctl = state.controller;
+    const sampler = createHostSampler();
+    state.samples = [];
+    let measuring = false, checkedPower = 0;
+    async function observe() {
+      if (measuring || ctl.signal.aborted) return;
+      measuring = true;
+      try {
+        const reading = sampler.read();
+        const row = {at:Date.now(),...Object.fromEntries(Object.entries(reading.averages).map(([k,v])=>[k,v.mean]))};
+        try {
+          const {stdout} = await run('nvidia-smi',['--query-gpu=temperature.gpu,clocks_throttle_reasons.hw_thermal_slowdown','--format=csv,noheader,nounits'],{timeout:3500,windowsHide:true});
+          const lines=stdout.trim().split(/\r?\n/).map(s=>s.split(',').map(v=>v.trim()));
+          const temps=lines.map(l=>Number(l[0])).filter(Number.isFinite);
+          row.tempC=temps.length?Math.max(...temps):null;
+          if(lines.some(l=>l[1]?.toLowerCase()==='active')) throw new Error('GPU thermal throttle detected');
+        } catch(e) { if(e.message==='GPU thermal throttle detected') throw e; }
+        if (os.freemem() < Math.min(os.totalmem()*0.025,512*1024*1024)) throw new Error('Low system memory');
+        if (Date.now()-checkedPower>60000) { checkedPower=Date.now(); if(onBattery()) throw new Error('AC power disconnected'); }
+        if (state.controller === ctl) {state.samples.push(row);if(state.samples.length>480)state.samples.shift();}
+      } catch(e) {state.error=e.message; ctl.abort();}
+      finally {measuring=false;}
+    }
+    const monitor=mode==='sweep' ? setInterval(observe,5000) : null;
     const onDone = (res) => {
       if (state.controller !== ctl) return; // aborted meanwhile
       state.running = false;
       state.controller = null;
+      if (ctl.signal.aborted) { state.state='aborted';state.error ||= 'Stopped by user';return; }
       if (!res || res.error) { state.state = 'error'; state.error = (res && res.error) || 'calibration failed'; return; }
-      state.result = { values: res.values, score: res.score, trials: res.trials, mode: res.mode };
+      state.result = res;
       state.best = res.values || null;
       state.state = 'done';
     };
@@ -64,17 +95,14 @@ export function createCalibrator(home) {
       state.running = false; state.controller = null; state.state = 'error'; state.error = String((e && e.message) || e);
     };
     // runs in the background: the POST returns at once, the page polls /api/calibrate
-    Promise.resolve().then(() => _cache.runCalibration({ mode, minutes: mins, signal: ctl.signal, onProgress })).then(onDone, onFail);
+    Promise.resolve().then(() => _cache.runCalibration({ home, mode, minutes: mins, signal: ctl.signal, onProgress })).then(onDone, onFail).finally(()=>{clearInterval(monitor);sampler.stop();});
     return { status: 200, body: { ok: true, state: 'running' } };
   }
 
   function abort() {
     if (state.controller) {
       state.controller.abort();
-      state.controller = null;
-      state.error = 'stopped by user';
-      state.state = 'aborted';
-      state.running = false;
+      state.error = 'Stopped by user';
     }
     return { ok: true };
   }
@@ -82,11 +110,18 @@ export function createCalibrator(home) {
   async function poll(since = 0) {
     const avail = await available();
     if (!avail) return { state: 'unavailable', mode: null, startedAt: null, events: [], next: 0, best: null, result: null, error: null, available: false };
-    if (state.state === 'idle') return { state: 'idle', mode: null, startedAt: null, events: [], next: 0, best: null, result: null, error: null, available: true };
+    const saved=readUser(home).calibration;
+    const canUndo=!!saved?.id && stage(home,'before')?.id===saved.id;
+    if (state.state === 'idle') return {state:'idle',available:true,events:[],next:0,canUndo,
+      result:saved && {values:saved.values,score:saved.score,mode:saved.mode,...saved.report}};
     const evts = state.events.map(e => ({ ...e, index: e.index }));
     const filtered = evts.filter(e => e.index >= since);
-    return { state: state.state, mode: state.mode, startedAt: state.startedAt, events: filtered, next: state.nextIndex, best: state.best, result: state.result, error: state.error, available: true };
+    return { canUndo,samples:state.samples, state: state.state, mode: state.mode, startedAt: state.startedAt, events: filtered, next: state.nextIndex, best: state.best, result: state.result, error: state.error, available: true };
   }
 
-  return { start, abort, poll, available };
+  function undo() {
+    if (state.running) throw new Error('Wait for calibration to finish');
+    undoCalibration(home);state.state='idle';state.result=null;return {ok:true};
+  }
+  return { start, abort, poll, available, undo };
 }

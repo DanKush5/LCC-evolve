@@ -52,7 +52,7 @@ export function buildPayload(home) {
     return { ok: false, error: 'failed to load schema' };
   }
   const cfg = resolveConfig({ home });
-  const defaults = defaultsFlat(home);
+  const defaults = { ...defaultsFlat(home), ...leaves(readJson(paths(home).defaults)) };
   const effective = {};
   for (const key of Object.keys(defaults)) {
     if (key === 'server.extraArgs') {
@@ -90,7 +90,10 @@ export function buildPayload(home) {
     schema,
     hw: cachedHardware(home),
     profiles: listProfiles(home).map(p => ({ name: p.name, label: p.label || p.name })),
-    firstRun: !user.calibration && cfg.calibrationStatus === 'none',
+    firstRun: !user.setupDone,
+    joining: fs.existsSync(path.join(home,'secrets','joining.json')),
+    localModel: !(cfg.fleet?.enabled && cfg.fleet.useLocal === false),
+    home,
   };
 }
 
@@ -136,13 +139,14 @@ export function modelsInfo(home) {
   }
   const cfg = resolveConfig({ home });
   const currentModelId = cfg.server.modelId;
-  const currentModel = catalogue?.[currentModelId] || null;
+
 
   const models = Object.entries(catalogue).map(([id, info]) => {
     if (!info || typeof info !== 'object') return null;
     return {
       id,
       label: info.label || id,
+      description:info.description,
       file: info.file,
       sizeGB: info.sizeGB,
       minVramGB: info.minVramGB,
@@ -151,18 +155,15 @@ export function modelsInfo(home) {
     };
   }).filter(Boolean);
 
-  if (currentModel && typeof currentModel === 'object') {
-    models.push({
-      id: currentModelId,
-      label: currentModel.label || currentModelId,
-      file: currentModel.file,
-      sizeGB: currentModel.sizeGB,
-      minVramGB: currentModel.minVramGB,
-      present: models.find(m => m.id === currentModelId)?.present || false,
-      fit: computeFit(currentModel, cachedHardware(home)),
-    });
+  const known = new Set(models.map(m => m.file.toLowerCase()));
+  const dir = paths(home).models;
+  if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (f.isFile() && /\.gguf$/i.test(f.name) && !known.has(f.name.toLowerCase())) {
+      models.push({ id: 'models/' + f.name, label: f.name, file: f.name, present: true,
+        sizeGB: +(fs.statSync(path.join(dir, f.name)).size / 1e9).toFixed(1), fit: 'unknown' });
+    }
   }
-
+  if (!models.some(m => m.id === currentModelId)) models.push({id: currentModelId, label: currentModelId, present: fs.existsSync(cfg.server.model)});
   return { current: currentModelId, models };
 }
 
@@ -185,7 +186,7 @@ function computeFit(model, hw) {
 export async function readHw(home, refresh) {
   try {
     const m = await import(new URL('./hwprobe.mjs', import.meta.url).href);
-    return await m.probeHardware({ refresh: !!refresh });
+    return await m.probeHardware({ home, refresh: !!refresh });
   } catch {
     return cachedHardware(home);
   }

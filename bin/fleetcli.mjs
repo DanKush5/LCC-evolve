@@ -65,10 +65,21 @@ async function fleetCmd(sub, rest, flag, cfg, home) {
 
 async function workerCmd(sub, rest, flag, cfg, home, deps) {
   const o = wk.workerOpts(cfg);
-  if (sub === 'run') { const r = await wk.runWorker(cfg, home, deps); return typeof r === 'number' ? r : new Promise(() => {}); }
+  if (sub === 'run') {
+    const r = await wk.runWorker(cfg, home, deps);
+    if (typeof r === 'number') return r;
+    const gui = await import('./guilaunch.mjs');
+    try { await gui.autoOpenAfterStart(home, { noGui:!!flag('no-gui'), startedBy: 'lc worker', serverKey: 'worker-' + process.pid }); }
+    catch (err) { console.error('Worker dashboard: ' + err.message); }
+    return new Promise(() => {});
+  }
   if (sub === 'start') {
     const p = workerPid(home);
-    if (p) { console.log(`worker already running (pid ${p})`); return 0; }
+    if (p) {
+      const gui = await import('./guilaunch.mjs');
+      try { await gui.autoOpenAfterStart(home,{startedBy:'lc worker',serverKey:'worker-'+p}); } catch (err) { console.error('Worker dashboard: '+err.message); }
+      console.log(`worker already running (pid ${p})`); return 0;
+    }
     fs.mkdirSync(path.join(home, 'logs'), { recursive: true });
     const out = fs.openSync(path.join(home, 'logs', 'worker.log'), 'a');
     const child = spawn(process.execPath, [deps.lcPath, 'worker', 'run'], { detached: true, stdio: ['ignore', out, out], windowsHide: true });
@@ -79,7 +90,16 @@ async function workerCmd(sub, rest, flag, cfg, home, deps) {
   }
   if (sub === 'quit') {
     const p = workerPid(home);
-    if (p) { spawnSync('taskkill', ['/PID', String(p), '/F'], { stdio: 'ignore' }); try { fs.rmSync(path.join(home, 'state', 'worker.pid'), { force: true }); } catch {} }
+    if (p) {
+      if (process.platform === 'win32') {
+        const r = spawnSync('taskkill', ['/PID',String(p),'/F'], {stdio:'ignore'});
+        if (r.status !== 0 && pidAlive(p)) return 1;
+      } else {
+        process.kill(p,'SIGTERM');
+        for (let i=0;i<30 && pidAlive(p);i++) await new Promise(r=>setTimeout(r,100));
+        if (pidAlive(p)) return 1;
+      }
+      try { fs.rmSync(path.join(home, 'state', 'worker.pid'), { force: true }); } catch {} }
     console.log(p ? 'worker process ended (model keeps running until lc stop)' : 'worker was not running');
     return 0;
   }
@@ -94,6 +114,7 @@ async function workerCmd(sub, rest, flag, cfg, home, deps) {
     } else console.log('AI worker PAUSED: current requests and jobs finish, nothing new is accepted. lc worker stop frees the GPU at once; lc worker resume to share again.');
     return 0;
   }
+  if (sub === 'resume' && wk.isBlocked(home)) { console.error('Fleet access is blocked. Allow a new enrollment from the local dashboard.'); return 1; }
   if (sub === 'resume') { wk.setPause(home, null); console.log('AI worker RESUMED: this PC takes model requests and jobs again (the model loads on the next request).'); return 0; }
   if (sub === 'status') {
     const p = workerPid(home), pause = wk.readPause(home), up = await deps.isUp(cfg);

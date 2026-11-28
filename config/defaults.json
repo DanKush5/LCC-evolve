@@ -10,7 +10,7 @@
   "server": {
     "exe": "runtime/llama.cpp/llama-server.exe",
     "backend": "auto",
-    "model": "qwen3.5-9b",
+    "model": "ornith-1.5-9b",
     "host": "127.0.0.1",
     "port": 8088,
     "ctx": "auto",
@@ -24,6 +24,7 @@
     "cacheTypeK": "q8_0",
     "cacheTypeV": "q8_0",
     "cacheRamMB": "auto",
+    "cacheReuseTokens": 0,
     "reasoningBudget": -1,
     "prio": 2,
     "extraArgs": [
@@ -37,7 +38,7 @@
     "vision": false
   },
   "limits": {
-    "maxVramPct": 95,
+    "maxVramPct": 85,
     "maxVramMB": null,
     "maxRamPct": 50,
     "reserveRamMB": 6144,
@@ -62,7 +63,7 @@
   "coordination": {
     "maxActiveTasks": "auto",
     "maxPerAgentWhenBusy": 4,
-    "claimTtlMin": 120,
+    "claimTtlMin": 45,
     "handShareWarn": 0.25,
     "handLinesAllowance": 15,
     "noTaskWarnMin": 5,

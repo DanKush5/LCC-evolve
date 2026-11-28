@@ -21,148 +21,237 @@
       "label": "Profile",
       "help": "The AI provider profile to use for code generation.",
       "type": "enum",
-      "options": ["anthropic", "openai"],
-      "advanced": false
+      "options": [
+        "anthropic",
+        "openai"
+      ],
+      "advanced": false,
+      "example": "anthropic",
+      "appliesTo": "next-agent"
     },
     "harness": {
       "group": "Accounts & agents",
       "label": "Harness",
-      "help": "The code execution harness to use for running code.",
+      "help": "The selected provider profile determines the harness.",
       "type": "enum",
-      "options": ["claude-code", "codex"],
-      "advanced": true
+      "options": [
+        "claude-code",
+        "codex"
+      ],
+      "advanced": true,
+      "example": "claude-code",
+      "appliesTo": "next-agent",
+      "readOnly": true
     },
     "locked": {
       "group": "Calibration",
       "label": "Locked",
       "help": "Keys that should not be changed during calibration.",
       "type": "list",
-      "advanced": true
+      "advanced": true,
+      "example": [
+        "server.parallel"
+      ],
+      "appliesTo": "next-task"
     },
     "agents.architect": {
       "group": "Accounts & agents",
       "label": "Architect agent",
       "help": "The architect agent to use for planning and design.",
-      "type": "string"
+      "type": "string",
+      "example": "opus",
+      "appliesTo": "next-agent"
     },
     "agents.lead": {
       "group": "Accounts & agents",
       "label": "Lead agent",
       "help": "The lead agent to use for coordinating work.",
-      "type": "string"
+      "type": "string",
+      "example": "sonnet",
+      "appliesTo": "next-agent"
     },
     "agents.checker": {
       "group": "Accounts & agents",
       "label": "Checker agent",
       "help": "The checker agent to use for reviewing outputs.",
-      "type": "string"
+      "type": "string",
+      "example": "haiku",
+      "appliesTo": "next-agent"
     },
     "server.exe": {
       "group": "GPU & server",
       "label": "Server executable",
       "help": "Path to the llama-server executable.",
-      "type": "path"
+      "type": "path",
+      "example": "runtime/llama.cpp/llama-server.exe",
+      "appliesTo": "server-restart"
     },
     "server.backend": {
       "group": "GPU & server",
       "label": "Backend",
       "help": "The backend to use for serving the model.",
       "type": "enum",
-      "options": ["auto", "cuda", "cpu"],
+      "options": [
+        "auto",
+        "cuda",
+        "cpu"
+      ],
       "advanced": true,
-      "autoFallback": "cuda on NVIDIA else cpu"
+      "autoFallback": "cuda on NVIDIA else cpu",
+      "example": "auto",
+      "appliesTo": "server-restart"
     },
     "server.model": {
       "group": "GPU & server",
       "label": "Model",
       "help": "The model to load for inference.",
-      "type": "string"
+      "type": "string",
+      "example": "ornith-1.5-9b",
+      "appliesTo": "server-restart"
     },
     "server.host": {
       "group": "GPU & server",
       "label": "Host",
       "help": "The host address for the server.",
-      "type": "string"
+      "type": "string",
+      "example": "127.0.0.1",
+      "appliesTo": "server-restart"
     },
     "server.port": {
       "group": "GPU & server",
       "label": "Port",
       "help": "The port number for the server.",
-      "type": "int"
+      "type": "int",
+      "example": 8088,
+      "appliesTo": "server-restart",
+      "min": 1,
+      "max": 65535
     },
     "server.ctx": {
       "group": "GPU & server",
       "label": "Context length",
-      "help": "The maximum context length in tokens.",
+      "help": "Total model context in tokens. A larger context fits longer requests and consumes more KV-cache memory.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "16384 x parallel"
+      "autoFallback": "16384 x parallel",
+      "example": "auto",
+      "appliesTo": "server-restart",
+      "min": 1
     },
     "server.parallel": {
       "group": "GPU & server",
       "label": "Parallel requests",
-      "help": "The maximum number of parallel requests.",
+      "help": "Concurrent model slots. More slots serve more requests and divide the available context among them.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "2 when never calibrated"
+      "autoFallback": "2 when never calibrated",
+      "example": "auto",
+      "appliesTo": "server-restart",
+      "min": 1
     },
     "server.threads": {
       "group": "GPU & server",
       "label": "Threads",
-      "help": "The number of CPU threads for inference.",
+      "help": "CPU threads available to the model. Fewer leave capacity for other applications.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "physical cores"
+      "autoFallback": "physical cores",
+      "example": "auto",
+      "appliesTo": "server-restart",
+      "min": 1
     },
     "server.ngl": {
       "group": "GPU & server",
       "label": "NGL",
       "help": "The number of layers to offload to GPU.",
-      "type": "int"
+      "type": "int",
+      "example": 99,
+      "appliesTo": "server-restart",
+      "tunable": true
     },
     "server.flashAttn": {
       "group": "GPU & server",
       "label": "Flash attention",
       "help": "Whether to use flash attention for faster inference.",
       "type": "enum",
-      "options": ["on", "off", "auto"],
-      "advanced": true
+      "options": [
+        "on",
+        "off",
+        "auto"
+      ],
+      "advanced": true,
+      "example": "on",
+      "appliesTo": "server-restart",
+      "tunable": true
     },
     "server.batch": {
       "group": "GPU & server",
       "label": "Batch size",
-      "help": "The batch size for inference.",
+      "help": "Maximum logical tokens processed in a batch. Larger batches can improve prompt processing at the cost of memory.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "2048"
+      "autoFallback": "2048",
+      "example": "auto",
+      "appliesTo": "server-restart",
+      "min": 1
     },
     "server.ubatch": {
       "group": "GPU & server",
       "label": "UBatch size",
-      "help": "The unbatch size for inference.",
+      "help": "Physical microbatch size in tokens. Lower it to reduce working memory during prompt processing.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "512"
+      "autoFallback": "512",
+      "example": "auto",
+      "appliesTo": "server-restart",
+      "min": 1
     },
     "server.kvUnified": {
       "group": "GPU & server",
       "label": "KV unified",
       "help": "Whether to use unified KV cache.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "server-restart",
+      "tunable": true
     },
     "server.cacheTypeK": {
       "group": "GPU & server",
       "label": "Cache type K",
-      "help": "The cache type for K keys.",
+      "help": "KV cache precision. f16 retains the most detail, q8_0 uses about half the memory, and q4_0 trades precision for a smaller cache.",
       "type": "enum",
-      "options": ["f16", "q8_0", "q4_0"]
+      "options": [
+        "f16",
+        "q8_0",
+        "q4_0"
+      ],
+      "example": "q8_0",
+      "appliesTo": "server-restart",
+      "tunable": true,
+      "optionLabels": {
+        "f16": "f16 · full precision",
+        "q8_0": "q8_0 · balanced",
+        "q4_0": "q4_0 · smallest"
+      }
     },
     "server.cacheTypeV": {
       "group": "GPU & server",
       "label": "Cache type V",
-      "help": "The cache type for V values.",
+      "help": "KV cache precision. f16 retains the most detail, q8_0 uses about half the memory, and q4_0 trades precision for a smaller cache.",
       "type": "enum",
-      "options": ["f16", "q8_0", "q4_0"]
+      "options": [
+        "f16",
+        "q8_0",
+        "q4_0"
+      ],
+      "example": "q8_0",
+      "appliesTo": "server-restart",
+      "tunable": true,
+      "optionLabels": {
+        "f16": "f16 · full precision",
+        "q8_0": "q8_0 · balanced",
+        "q4_0": "q4_0 · smallest"
+      }
     },
     "server.cacheRamMB": {
       "group": "GPU & server",
@@ -170,61 +259,88 @@
       "help": "The amount of RAM to use for KV cache in MB.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "25% of RAM up to 24 GB"
+      "autoFallback": "25% of RAM up to 24 GB",
+      "example": "auto",
+      "appliesTo": "server-restart"
     },
     "server.reasoningBudget": {
       "group": "GPU & server",
       "label": "Reasoning budget",
       "help": "The reasoning budget in tokens.",
-      "type": "int"
+      "type": "int",
+      "example": -1,
+      "appliesTo": "server-restart"
     },
     "server.prio": {
       "group": "GPU & server",
       "label": "Priority",
       "help": "The priority level for the server.",
-      "type": "int"
+      "type": "int",
+      "example": 2,
+      "appliesTo": "server-restart"
     },
     "server.extraArgs": {
       "group": "GPU & server",
       "label": "Extra args",
       "help": "Additional arguments passed to the server.",
-      "type": "list"
+      "type": "list",
+      "example": [
+        "--jinja",
+        "--offline",
+        "--no-webui",
+        "--no-ui-mcp-proxy"
+      ],
+      "appliesTo": "server-restart"
     },
     "server.startTimeoutSec": {
       "group": "GPU & server",
       "label": "Start timeout",
       "help": "The timeout in seconds for starting the server.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 240,
+      "appliesTo": "server-restart"
     },
     "server.env": {
       "group": "GPU & server",
       "label": "Environment variables",
       "help": "Environment variables passed to the server.",
-      "type": "map"
+      "type": "map",
+      "example": {
+        "CUDA_VISIBLE_DEVICES": "0"
+      },
+      "appliesTo": "server-restart"
     },
     "server.vision": {
       "group": "GPU & server",
       "label": "Vision",
       "help": "Whether to enable vision processing.",
-      "type": "bool"
+      "type": "bool",
+      "example": false,
+      "appliesTo": "server-restart"
     },
     "limits.maxVramPct": {
       "group": "Limits",
       "label": "Max VRAM percent",
-      "help": "The maximum percentage of total GPU VRAM to use.",
+      "help": "Share of GPU memory calibration may allocate. Lower it to leave room for games or rendering. The smaller of this budget and the MB limit wins.",
       "type": "int",
       "unit": "%",
       "min": 1,
-      "max": 100
+      "max": 100,
+      "example": 85,
+      "appliesTo": "calibration",
+      "tunable": true,
+      "effect": "A full sweep can test up to 94% of free VRAM. Pin a smaller ceiling to reserve more memory."
     },
     "limits.maxVramMB": {
       "group": "Limits",
       "label": "Max VRAM MB",
-      "help": "The maximum amount of total GPU VRAM to use in MB.",
+      "help": "Absolute calibration budget in MB. Leave empty to use the percentage limit alone. When both limits are set, the smaller budget wins.",
       "type": "int",
       "unit": "MB",
-      "min": 512
+      "min": 512,
+      "example": 8192,
+      "appliesTo": "calibration"
     },
     "limits.maxRamPct": {
       "group": "Limits",
@@ -233,7 +349,9 @@
       "type": "int",
       "unit": "%",
       "min": 1,
-      "max": 100
+      "max": 100,
+      "example": 50,
+      "appliesTo": "calibration"
     },
     "limits.reserveRamMB": {
       "group": "Limits",
@@ -242,7 +360,9 @@
       "type": "int",
       "unit": "MB",
       "min": 0,
-      "max": 262144
+      "max": 262144,
+      "example": 6144,
+      "appliesTo": "calibration"
     },
     "limits.maxCpuPct": {
       "group": "Limits",
@@ -251,7 +371,9 @@
       "type": "int",
       "unit": "%",
       "min": 1,
-      "max": 100
+      "max": 100,
+      "example": 85,
+      "appliesTo": "calibration"
     },
     "limits.maxThreads": {
       "group": "Limits",
@@ -259,7 +381,9 @@
       "help": "The maximum number of CPU threads to use.",
       "type": "int",
       "min": 1,
-      "max": 256
+      "max": 256,
+      "example": 8,
+      "appliesTo": "calibration"
     },
     "orchestration.leads": {
       "group": "Workers & queue",
@@ -267,13 +391,17 @@
       "help": "The number of lead agents to use.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "from the GPU capacity formulas"
+      "autoFallback": "from the GPU capacity formulas",
+      "example": "auto",
+      "appliesTo": "next-agent"
     },
     "orchestration.maxLeads": {
       "group": "Workers & queue",
       "label": "Max leads",
       "help": "The maximum number of lead agents to use.",
-      "type": "int"
+      "type": "int",
+      "example": 6,
+      "appliesTo": "next-agent"
     },
     "orchestration.tasksPerWave": {
       "group": "Workers & queue",
@@ -281,19 +409,25 @@
       "help": "The number of tasks per wave.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "from the GPU capacity formulas"
+      "autoFallback": "from the GPU capacity formulas",
+      "example": "auto",
+      "appliesTo": "next-agent"
     },
     "orchestration.minTasksPerWave": {
       "group": "Workers & queue",
       "label": "Min tasks per wave",
       "help": "The minimum number of tasks per wave.",
-      "type": "int"
+      "type": "int",
+      "example": 2,
+      "appliesTo": "next-agent"
     },
     "orchestration.maxTasksPerWave": {
       "group": "Workers & queue",
       "label": "Max tasks per wave",
       "help": "The maximum number of tasks per wave.",
-      "type": "int"
+      "type": "int",
+      "example": 6,
+      "appliesTo": "next-agent"
     },
     "orchestration.parallelWaves": {
       "group": "Workers & queue",
@@ -301,430 +435,587 @@
       "help": "The number of parallel waves.",
       "type": "int",
       "tunable": true,
-      "autoFallback": "from the GPU capacity formulas"
+      "autoFallback": "from the GPU capacity formulas",
+      "example": "auto",
+      "appliesTo": "next-agent"
     },
     "coordination.maxActiveTasks": {
       "group": "Workers & queue",
       "label": "Max active tasks",
       "help": "The maximum number of active tasks.",
       "type": "int",
-      "autoFallback": "2/3 of parallel"
+      "autoFallback": "2/3 of parallel",
+      "example": "auto",
+      "appliesTo": "next-task"
     },
     "coordination.maxPerAgentWhenBusy": {
       "group": "Workers & queue",
       "label": "Max per agent when busy",
       "help": "The maximum tasks per agent when busy.",
-      "type": "int"
+      "type": "int",
+      "example": 4,
+      "appliesTo": "next-task"
     },
     "coordination.claimTtlMin": {
       "group": "Workers & queue",
       "label": "Claim TTL min",
-      "help": "The claim time-to-live in minutes.",
+      "help": "Minutes a file claim stays valid since the owning agent last reported activity. A shorter interval releases abandoned files sooner.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 45,
+      "appliesTo": "next-task",
+      "min": 1
     },
     "coordination.handShareWarn": {
       "group": "Workers & queue",
       "label": "Hand share warn",
       "help": "The hand share fraction (0 to 1) above which a warning is shown.",
-      "type": "number"
+      "type": "number",
+      "example": 0.25,
+      "appliesTo": "next-task"
     },
     "coordination.handLinesAllowance": {
       "group": "Workers & queue",
       "label": "Hand lines allowance",
       "help": "The number of lines for hand allowance.",
-      "type": "int"
+      "type": "int",
+      "example": 15,
+      "appliesTo": "next-task"
     },
     "coordination.noTaskWarnMin": {
       "group": "Workers & queue",
       "label": "No task warn min",
       "help": "The minimum time to warn about no task.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 5,
+      "appliesTo": "next-task"
     },
     "coordination.kvAdmission.enabled": {
       "group": "Workers & queue",
       "label": "KV admission enabled",
       "help": "Whether KV admission control is enabled.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "coordination.kvAdmission.poolPct": {
       "group": "Workers & queue",
       "label": "KV admission pool pct",
       "help": "The KV pool fraction (0 to 1) at which admission starts to limit requests.",
-      "type": "number"
+      "type": "number",
+      "example": 0.85,
+      "appliesTo": "next-task"
     },
     "coordination.kvAdmission.hardPct": {
       "group": "Workers & queue",
       "label": "KV admission hard pct",
       "help": "The KV fraction (0 to 1) at which admission hard-rejects new requests.",
-      "type": "number"
+      "type": "number",
+      "example": 0.95,
+      "appliesTo": "next-task"
     },
     "coordination.kvAdmission.reserveTokens": {
       "group": "Workers & queue",
       "label": "KV admission reserve tokens",
       "help": "The number of tokens to reserve for KV admission.",
-      "type": "int"
+      "type": "int",
+      "example": 20000,
+      "appliesTo": "next-task"
     },
     "requestTimeoutSec": {
       "group": "Workers & queue",
       "label": "Request timeout",
       "help": "The timeout in seconds for requests.",
       "type": "int",
-      "unit": "sec"
+      "unit": "sec",
+      "example": 10800,
+      "appliesTo": "next-task"
     },
     "downloads.llamaCppRepo": {
       "group": "Advanced",
       "label": "Llama.cpp repo",
       "help": "The GitHub repository for llama.cpp.",
-      "type": "path"
+      "type": "path",
+      "example": "ggml-org/llama.cpp",
+      "appliesTo": "reinstall"
     },
     "downloads.llamaCppTag": {
       "group": "Advanced",
       "label": "Llama.cpp tag",
       "help": "The tag to use for llama.cpp.",
-      "type": "string"
+      "type": "string",
+      "example": "b12198",
+      "appliesTo": "reinstall"
     },
     "apiKeyFile": {
       "group": "Advanced",
       "label": "API key file",
       "help": "The file path for the API key.",
       "type": "path",
-      "advanced": true
+      "advanced": true,
+      "example": "secrets/api-key.txt",
+      "appliesTo": "server-restart"
     },
     "autoRepair": {
       "group": "Advanced",
       "label": "Auto repair",
       "help": "Whether to enable automatic repair.",
       "type": "bool",
-      "advanced": true
+      "advanced": true,
+      "example": 1,
+      "appliesTo": "next-task"
     },
     "browser.maxToolCalls": {
       "group": "Browser testing",
       "label": "Max tool calls",
       "help": "The maximum number of tool calls allowed in browser testing.",
-      "type": "int"
+      "type": "int",
+      "example": 120,
+      "appliesTo": "next-task"
     },
     "browser.maxOutputChars": {
       "group": "Browser testing",
       "label": "Max output chars",
       "help": "The maximum number of characters in browser testing output.",
-      "type": "int"
+      "type": "int",
+      "example": 6000,
+      "appliesTo": "next-task"
     },
     "browser.actionTimeoutMs": {
       "group": "Browser testing",
       "label": "Action timeout",
       "help": "The timeout in milliseconds for browser actions.",
       "type": "int",
-      "unit": "ms"
+      "unit": "ms",
+      "example": 15000,
+      "appliesTo": "next-task"
     },
     "browser.viewport": {
       "group": "Browser testing",
       "label": "Viewport",
       "help": "The viewport size for browser testing.",
-      "type": "string"
+      "type": "string",
+      "example": "1280x720",
+      "appliesTo": "next-task"
     },
     "explore.defaultOn": {
       "group": "Exploration",
       "label": "Explore default on",
       "help": "Whether exploration is enabled by default.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "explore.maxCalls": {
       "group": "Exploration",
       "label": "Max explore calls",
       "help": "The maximum number of exploration calls allowed.",
-      "type": "int"
+      "type": "int",
+      "example": 14,
+      "appliesTo": "next-task"
     },
     "explore.maxReadLines": {
       "group": "Exploration",
       "label": "Max read lines",
       "help": "The maximum number of lines to read during exploration.",
-      "type": "int"
+      "type": "int",
+      "example": 400,
+      "appliesTo": "next-task"
     },
     "explore.maxChars": {
       "group": "Exploration",
       "label": "Max chars",
       "help": "The maximum number of characters for exploration output.",
-      "type": "int"
+      "type": "int",
+      "example": 60000,
+      "appliesTo": "next-task"
     },
     "explore.maxGrepHits": {
       "group": "Exploration",
       "label": "Max grep hits",
       "help": "The maximum number of grep hits allowed during exploration.",
-      "type": "int"
+      "type": "int",
+      "example": 60,
+      "appliesTo": "next-task"
     },
     "explore.bigFileLines": {
       "group": "Exploration",
       "label": "Big file lines",
       "help": "The number of lines to read from big files during exploration.",
-      "type": "int"
+      "type": "int",
+      "example": 600,
+      "appliesTo": "next-task"
     },
     "explore.bigReadLines": {
       "group": "Exploration",
       "label": "Big read lines",
       "help": "The number of lines to read from big files during exploration.",
-      "type": "int"
+      "type": "int",
+      "example": 200,
+      "appliesTo": "next-task"
     },
     "explore.defaultReadLines": {
       "group": "Exploration",
       "label": "Default read lines",
       "help": "The default number of lines to read during exploration.",
-      "type": "int"
+      "type": "int",
+      "example": 120,
+      "appliesTo": "next-task"
     },
     "explore.maxSymbolLines": {
       "group": "Exploration",
       "label": "Max symbol lines",
       "help": "The maximum number of lines for symbol definitions.",
-      "type": "int"
+      "type": "int",
+      "example": 200,
+      "appliesTo": "next-task"
     },
     "roles": {
       "group": "Local model",
       "label": "Roles",
-      "help": "Per-role prompt file and sampling settings.",
-      "type": "map"
+      "help": "Sampling and prompts by role. Temperatures from 0.2 to 0.4 favor precise checks, and 0.5 to 0.7 allow more variety in drafts. Values above 1 can reduce accuracy.",
+      "type": "map",
+      "example": {
+        "coder": {
+          "temperature": 0.6
+        }
+      },
+      "appliesTo": "next-agent"
     },
     "loop": {
       "group": "Loop",
       "label": "Loop version",
-      "help": "The loop version to use (v5 lean, v4, v3, or v2).",
+      "help": "Choose how a local edit is written and reviewed. The default compares candidates with a judge.",
       "type": "enum",
-      "options": ["v5", "v4", "v3", "v2"]
+      "options": [
+        "v5",
+        "v4",
+        "v3",
+        "v2"
+      ],
+      "example": "v4",
+      "appliesTo": "next-task",
+      "optionLabels": {
+        "v4": "Compare candidates with a judge (v4, recommended)",
+        "v5": "Writer with a checker (v5)",
+        "v3": "Single writer and verifier (v3)",
+        "v2": "Original edit loop (v2)"
+      }
     },
     "loopV5.writerMaxTokens": {
       "group": "Loop",
       "label": "Writer max tokens",
       "help": "Maximum tokens for the single v5 writer.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 32000,
+      "appliesTo": "next-task"
     },
     "loopV5.writerExploreCalls": {
       "group": "Loop",
       "label": "Writer reads",
       "help": "How many repo reads the v5 writer may make.",
-      "type": "int"
+      "type": "int",
+      "example": 30,
+      "appliesTo": "next-task"
     },
     "loopV5.graceReads": {
       "group": "Loop",
       "label": "Grace reads",
       "help": "Tool calls in a closing answer that are served as reads instead of failing.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 6,
+      "appliesTo": "next-task"
     },
     "loopV5.temperature": {
       "group": "Loop",
       "label": "Writer temperature",
-      "help": "Sampling temperature of the v5 writer.",
+      "help": "Randomness of word choice. Lower values give repeatable edits. Higher values produce more varied drafts.",
       "type": "number",
-      "advanced": true
+      "advanced": true,
+      "example": 0.6,
+      "appliesTo": "next-task"
     },
     "loopV5.fixRounds": {
       "group": "Loop",
       "label": "Own fix rounds",
       "help": "Writer fix rounds after failing checks.",
-      "type": "int"
+      "type": "int",
+      "example": 1,
+      "appliesTo": "next-task"
     },
     "loopV5.maxChainTokens": {
       "group": "Loop",
       "label": "Chain token budget",
       "help": "Local token budget per v5 task.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 300000,
+      "appliesTo": "next-task"
     },
     "loopV5.maxAttempts": {
       "group": "Loop",
       "label": "Max attempts",
       "help": "Repeated failures before a task stops.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "loopV5.cards": {
       "group": "Loop",
       "label": "Knowledge cards",
       "help": "Attach repo knowledge cards from .lc/know/ by path.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "loopV5.cardsMaxChars": {
       "group": "Loop",
       "label": "Card size limit",
       "help": "Maximum characters of attached cards.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 5000,
+      "appliesTo": "next-task"
     },
     "loopV5.haikuGroup": {
       "group": "Loop",
       "label": "Checker group pass",
       "help": "One checker pass per group of diffs that reviews and edits drafts.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "loopV5.groupMax": {
       "group": "Loop",
       "label": "Group size",
       "help": "Maximum tasks per checker group.",
-      "type": "int"
+      "type": "int",
+      "example": 5,
+      "appliesTo": "next-task"
     },
     "loopV5.groupWindowSec": {
       "group": "Loop",
       "label": "Group window",
       "help": "Seconds finished tasks wait to be batched into one checker pass (no wave barrier).",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 60,
+      "appliesTo": "next-task"
     },
     "loopV5.groupTimeoutSec": {
       "group": "Loop",
       "label": "Group timeout",
       "help": "Seconds allowed for one checker group pass.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 900,
+      "appliesTo": "next-task"
     },
     "loopV5.groupMaxDiffChars": {
       "group": "Loop",
       "label": "Group diff limit",
       "help": "Maximum diff characters sent to a checker group.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 60000,
+      "appliesTo": "next-task"
     },
     "loopV4.candidates": {
       "group": "Loop",
       "label": "Candidates",
       "help": "The number of candidate responses to generate.",
-      "type": "int"
+      "type": "int",
+      "example": 2,
+      "appliesTo": "next-task"
     },
     "loopV4.smallCandidates": {
       "group": "Loop",
       "label": "Small candidates",
       "help": "The number of small candidate responses to generate.",
-      "type": "int"
+      "type": "int",
+      "example": 1,
+      "appliesTo": "next-task"
     },
     "loopV4.retryCandidates": {
       "group": "Loop",
       "label": "Retry candidates",
       "help": "The number of retry candidate responses to generate.",
-      "type": "int"
+      "type": "int",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "loopV4.maxRounds": {
       "group": "Loop",
       "label": "Max rounds",
       "help": "The maximum number of rounds in the loop.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 2,
+      "appliesTo": "next-task"
     },
     "loopV4.judgePatchMaxLines": {
       "group": "Loop",
       "label": "Judge patch max lines",
       "help": "The maximum number of lines for the judge patch.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 40,
+      "appliesTo": "next-task"
     },
     "loopV4.maxChainTokens": {
       "group": "Loop",
       "label": "Max chain tokens",
       "help": "The maximum number of tokens in the chain.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 400000,
+      "appliesTo": "next-task"
     },
     "loopV4.temperatures": {
       "group": "Loop",
       "label": "Temperatures",
-      "help": "A list of temperature values for sampling.",
-      "type": "list"
+      "help": "Sampling temperatures cycled across writer candidates. Each number controls variation for one candidate.",
+      "type": "list",
+      "example": [
+        0.3,
+        0.6,
+        0.9
+      ],
+      "appliesTo": "next-task",
+      "itemType": "number",
+      "itemMin": 0,
+      "itemMax": 2
     },
     "loopV4.writerMaxTokens": {
       "group": "Loop",
       "label": "Writer max tokens",
       "help": "The maximum number of tokens for the writer.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 32000,
+      "appliesTo": "next-task"
     },
     "loopV4.writerExploreCalls": {
       "group": "Loop",
       "label": "Writer explore calls",
       "help": "The number of exploration calls the writer can make.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 10,
+      "appliesTo": "next-task"
     },
     "loopV4.topUpCalls": {
       "group": "Loop",
       "label": "Top-up calls",
       "help": "The number of top-up calls allowed.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 4,
+      "appliesTo": "next-task"
     },
     "loopV4.sharedScout": {
       "group": "Loop",
       "label": "Shared scout",
       "help": "Whether to share the scout role across candidates.",
       "type": "bool",
-      "advanced": true
+      "advanced": true,
+      "example": true,
+      "appliesTo": "next-task"
     },
     "loopV4.citer": {
       "group": "Loop",
       "label": "Citer",
       "help": "Whether to use the citer role.",
       "type": "bool",
-      "advanced": true
+      "advanced": true,
+      "example": true,
+      "appliesTo": "next-task"
     },
     "loopV4.citerMaxTokens": {
       "group": "Loop",
       "label": "Citer max tokens",
       "help": "The maximum number of tokens for the citer.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 600,
+      "appliesTo": "next-task"
     },
     "loopV4.maxAttempts": {
       "group": "Loop",
       "label": "Max attempts",
       "help": "The maximum number of attempts before giving up.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "reviewByDefault": {
       "group": "Loop",
       "label": "Review by default",
       "help": "Whether to enable review by default.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "memory.enabled": {
       "group": "Memory & library",
       "label": "Memory enabled",
       "help": "Whether memory is enabled.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "memory.autoLearn": {
       "group": "Memory & library",
       "label": "Auto learn",
       "help": "Whether memory auto-learns from interactions.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "memory.maxPromptChars": {
       "group": "Memory & library",
       "label": "Max prompt chars",
       "help": "The maximum number of characters in memory prompts.",
-      "type": "int"
+      "type": "int",
+      "example": 4000,
+      "appliesTo": "next-task"
     },
     "memory.maxEntriesPerFile": {
       "group": "Memory & library",
       "label": "Max entries per file",
       "help": "The maximum number of memory entries per file.",
-      "type": "int"
+      "type": "int",
+      "example": 40,
+      "appliesTo": "next-task"
     },
     "memory.maxFiles": {
       "group": "Memory & library",
       "label": "Max files",
       "help": "The maximum number of memory files to keep.",
-      "type": "int"
+      "type": "int",
+      "example": 60,
+      "appliesTo": "next-task"
     },
     "memory.maxEntryChars": {
       "group": "Memory & library",
       "label": "Max entry chars",
       "help": "The maximum number of characters per memory entry.",
-      "type": "int"
+      "type": "int",
+      "example": 400,
+      "appliesTo": "next-task"
     },
     "memory.version": {
       "group": "Memory & library",
       "label": "Memory version",
       "help": "The memory format version.",
-      "type": "int"
+      "type": "int",
+      "example": 2,
+      "appliesTo": "next-task"
     },
     "vm.cpuShare": {
       "group": "VMs",
@@ -733,13 +1024,17 @@
       "type": "number",
       "min": 0,
       "max": 1,
-      "step": 0.05
+      "step": 0.05,
+      "example": 0.2,
+      "appliesTo": "next-task"
     },
     "vm.memoryMB": {
       "group": "VMs",
       "label": "Memory MB",
       "help": "The memory allocation for each VM in MB.",
-      "type": "int"
+      "type": "int",
+      "example": 4096,
+      "appliesTo": "next-task"
     },
     "vm.maxTotalShare": {
       "group": "VMs",
@@ -748,13 +1043,17 @@
       "type": "number",
       "min": 0,
       "max": 1,
-      "step": 0.05
+      "step": 0.05,
+      "example": 0.6,
+      "appliesTo": "next-task"
     },
     "vm.ramReserveMB": {
       "group": "VMs",
       "label": "RAM reserve MB",
       "help": "The amount of RAM to reserve for VMs in MB.",
-      "type": "int"
+      "type": "int",
+      "example": 6144,
+      "appliesTo": "next-task"
     },
     "vm.maxHostCpuLoad": {
       "group": "VMs",
@@ -763,182 +1062,248 @@
       "type": "int",
       "unit": "%",
       "min": 0,
-      "max": 100
+      "max": 100,
+      "example": 85,
+      "appliesTo": "next-task"
     },
     "vm.vmRoot": {
       "group": "VMs",
       "label": "VM root",
       "help": "The root directory for VMs.",
-      "type": "path"
+      "type": "path",
+      "example": "C:/lc-vms",
+      "appliesTo": "next-task"
     },
     "vm.baseVhdx": {
       "group": "VMs",
       "label": "Base VHDX",
       "help": "The base VHDX file for VMs.",
-      "type": "path"
+      "type": "path",
+      "example": "C:/lc-vms/base/win-base.vhdx",
+      "appliesTo": "next-task"
     },
     "vm.checkpoint": {
       "group": "VMs",
       "label": "Checkpoint",
       "help": "The checkpointing mode for VMs.",
-      "type": "string"
+      "type": "string",
+      "example": "clean",
+      "appliesTo": "next-task"
     },
     "vm.credFile": {
       "group": "VMs",
       "label": "Credential file",
       "help": "The file containing VM credentials.",
-      "type": "path"
+      "type": "path",
+      "example": "secrets/vm-cred.xml",
+      "appliesTo": "next-task"
     },
     "vm.execTimeoutSec": {
       "group": "VMs",
       "label": "Exec timeout",
       "help": "The timeout in seconds for VM execution.",
       "type": "int",
-      "unit": "sec"
+      "unit": "sec",
+      "example": 600,
+      "appliesTo": "next-task"
     },
     "vm.maxOutputChars": {
       "group": "VMs",
       "label": "Max output chars",
       "help": "The maximum number of characters for VM output.",
-      "type": "int"
+      "type": "int",
+      "example": 20000,
+      "appliesTo": "next-task"
     },
     "vm.leaseTtlMin": {
       "group": "VMs",
       "label": "Lease TTL min",
       "help": "The lease time-to-live in minutes.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 240,
+      "appliesTo": "next-task"
     },
     "vm.guestDir": {
       "group": "VMs",
       "label": "Guest dir",
       "help": "The guest directory path inside the VM.",
-      "type": "path"
+      "type": "path",
+      "example": "C:/lc",
+      "appliesTo": "next-task"
     },
     "vm.maxToolCalls": {
       "group": "VMs",
       "label": "Max tool calls",
       "help": "The maximum number of tool calls allowed in VMs.",
-      "type": "int"
+      "type": "int",
+      "example": 60,
+      "appliesTo": "next-task"
     },
     "vm.secureBoot": {
       "group": "VMs",
       "label": "Secure boot",
       "help": "Whether secure boot is enabled for VMs.",
-      "type": "bool"
+      "type": "bool",
+      "example": false,
+      "appliesTo": "next-task"
     },
     "vm.count": {
       "group": "VMs",
       "label": "VM count",
       "help": "The maximum number of VMs to create.",
-      "type": "int"
+      "type": "int",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "vmPool.enabled": {
       "group": "VMs",
       "label": "Browser VM pool",
       "help": "Browser cards with vm: pool are served by lc-managed pool VMs that open and close on demand.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "vmPool.max": {
       "group": "VMs",
       "label": "Pool max VMs",
       "help": "Most pool VMs at once; 0 = the broker maxVms.",
-      "type": "int"
+      "type": "int",
+      "example": 0,
+      "appliesTo": "next-task"
     },
     "vmPool.openAfterSec": {
       "group": "VMs",
       "label": "Open after wait",
       "help": "A pool browser ticket waiting this long (all pool VMs busy, LLM slots free) opens another pool VM.",
       "type": "int",
-      "unit": "s"
+      "unit": "s",
+      "example": 60,
+      "appliesTo": "next-task"
     },
     "vmPool.idleStopMin": {
       "group": "VMs",
       "label": "Idle stop",
       "help": "A pool VM idle this long is stopped.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 5,
+      "appliesTo": "next-task"
     },
     "vmPool.minUpMin": {
       "group": "VMs",
       "label": "Minimum up time",
       "help": "Never close a pool VM within this long of opening it (hysteresis).",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 10,
+      "appliesTo": "next-task"
     },
     "vmPool.destroyAfterMin": {
       "group": "VMs",
       "label": "Destroy after stopped",
       "help": "A pool VM stopped this long (or with a stale prep hash) is destroyed.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 240,
+      "appliesTo": "next-task"
     },
     "redteam.redactForClaude": {
       "group": "Red team",
       "label": "Redact for Claude",
       "help": "Whether to redact content for Claude.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "redteam.maxLineChars": {
       "group": "Red team",
       "label": "Max line chars",
       "help": "The maximum number of characters per line for redaction.",
-      "type": "int"
+      "type": "int",
+      "example": 200,
+      "appliesTo": "next-task"
     },
     "lockdown.extraPrograms": {
       "group": "Red team",
       "label": "Extra programs",
       "help": "Additional programs allowed in lockdown mode.",
-      "type": "list"
+      "type": "list",
+      "example": [],
+      "appliesTo": "reinstall"
     },
     "gui.autoOpen": {
-      "group": "Dashboard",
+      "group": "Power & idle",
       "label": "Open dashboard on server start",
       "help": "lc start opens the dashboard in your browser once when it starts the model server (never in CI, tests or VMs). Same as --no-gui per run.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-launch"
     },
     "gui.port": {
-      "group": "Dashboard",
+      "group": "Advanced",
       "label": "Dashboard port",
       "help": "Fixed local port (127.0.0.1) so the dashboard is reused instead of started twice. 0 picks a free port each time.",
-      "type": "int", "min": 0, "max": 65535
+      "type": "int",
+      "min": 0,
+      "max": 65535,
+      "example": 47821,
+      "appliesTo": "next-launch"
     },
     "power.serviceHours": {
       "group": "Power & idle",
       "label": "LC service hours",
       "help": "Daily hours in this PC's local time. The drain period closes admission before the end. Use HH:MM-HH:MM or leave empty for all day.",
-      "type": "string"
+      "type": "string",
+      "example": "08:00-23:00",
+      "appliesTo": "now"
     },
     "power.drainMinutes": {
       "group": "Power & idle",
       "label": "Drain before cutoff",
       "help": "Minutes before the end of service hours to stop accepting new work and let admitted work finish.",
-      "type": "int", "unit": "min", "min": 0, "max": 1439
+      "type": "int",
+      "unit": "min",
+      "min": 0,
+      "max": 1439,
+      "example": 10,
+      "appliesTo": "now"
     },
     "power.dailyActiveMinutes": {
       "group": "Power & idle",
       "label": "Daily active-minute budget",
       "help": "Shared across concurrent LC work on this PC. New work waits after the budget is reached. Zero means unlimited.",
-      "type": "int", "unit": "min", "min": 0, "max": 1440
+      "type": "int",
+      "unit": "min",
+      "min": 0,
+      "max": 1440,
+      "example": 0,
+      "appliesTo": "now"
     },
     "power.enabled": {
       "group": "Power & idle",
       "label": "Power enabled",
       "help": "Whether power management is enabled.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "power.serverIdleMin": {
       "group": "Power & idle",
       "label": "Server idle min",
       "help": "The minimum idle time in minutes before the server powers down.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 30,
+      "appliesTo": "next-task"
     },
     "power.sleepWhenIdle": {
       "group": "Power & idle",
       "label": "Sleep when idle",
       "help": "Whether to put the system to sleep when idle.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "power.sleepIdleMin": {
       "group": "Power & idle",
@@ -946,13 +1311,17 @@
       "min": 30,
       "help": "The Windows idle watcher requires at least 30 minutes of inactivity before sleep.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 30,
+      "appliesTo": "next-task"
     },
     "power.keepAwakeWhileWorking": {
       "group": "Power & idle",
       "label": "Keep awake while working",
       "help": "Whether to keep the system awake while work is in progress.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "power.cpuBusyPct": {
       "group": "Power & idle",
@@ -961,7 +1330,9 @@
       "type": "int",
       "unit": "%",
       "min": 0,
-      "max": 100
+      "max": 100,
+      "example": 25,
+      "appliesTo": "next-task"
     },
     "power.gpuBusyPct": {
       "group": "Power & idle",
@@ -970,20 +1341,26 @@
       "type": "int",
       "unit": "%",
       "min": 0,
-      "max": 100
+      "max": 100,
+      "example": 15,
+      "appliesTo": "next-task"
     },
     "power.tickSec": {
       "group": "Power & idle",
       "label": "Tick sec",
       "help": "The tick interval in seconds for power management.",
       "type": "int",
-      "unit": "sec"
+      "unit": "sec",
+      "example": 60,
+      "appliesTo": "next-task"
     },
     "power.ignoreShellPattern": {
       "group": "Power & idle",
       "label": "Ignore shell pattern",
       "help": "The shell pattern to ignore for power management.",
-      "type": "string"
+      "type": "string",
+      "example": "mcp|npx|uvx",
+      "appliesTo": "next-task"
     },
     "power.recycleAboveGB": {
       "group": "Power & idle",
@@ -993,14 +1370,20 @@
       "unit": "GB",
       "tunable": true,
       "autoFallback": "58% of RAM (min 4 GB)",
-      "options": ["auto"]
+      "options": [
+        "auto"
+      ],
+      "example": "auto",
+      "appliesTo": "next-task"
     },
     "power.recycleIdleMin": {
       "group": "Power & idle",
       "label": "Recycle idle min",
       "help": "The minimum idle time in minutes before recycling VRAM.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "power.recycleGrowthGB": {
       "group": "Power & idle",
@@ -1010,19 +1393,27 @@
       "unit": "GB",
       "tunable": true,
       "autoFallback": "10% of RAM (min 2 GB)",
-      "options": ["auto"]
+      "options": [
+        "auto"
+      ],
+      "example": "auto",
+      "appliesTo": "next-task"
     },
     "power.recycleAtWaveEnd": {
       "group": "Power & idle",
       "label": "Recycle at wave end",
       "help": "Whether to recycle VRAM at the end of each wave.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "autofix": {
       "group": "Loop",
       "label": "Autofix",
       "help": "Whether to enable automatic fixes.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "check.slotsPerVm": {
       "group": "Loop",
@@ -1032,355 +1423,495 @@
       "default": 8,
       "min": 1,
       "max": 16,
-      "advanced": true
+      "advanced": true,
+      "example": 8,
+      "appliesTo": "next-task"
     },
     "check.timeoutSec": {
       "group": "Loop",
       "label": "Check timeout",
       "help": "The timeout in seconds for checks.",
       "type": "int",
-      "unit": "sec"
+      "unit": "sec",
+      "example": 300,
+      "appliesTo": "next-task"
     },
     "check.maxRounds": {
       "group": "Loop",
       "label": "Max rounds",
       "help": "The maximum number of check rounds.",
-      "type": "int"
+      "type": "int",
+      "example": 2,
+      "appliesTo": "next-task"
     },
     "check.maxRuns": {
       "group": "Loop",
       "label": "Max runs",
-      "help": "The maximum number of check runs.",
-      "type": "int"
+      "help": "Maximum test command executions in one check session. The checker ends the session when its execution budget is exhausted.",
+      "type": "int",
+      "example": 6,
+      "appliesTo": "next-task"
     },
     "check.maxOutputChars": {
       "group": "Loop",
       "label": "Max output chars",
       "help": "The maximum number of characters for check output.",
-      "type": "int"
+      "type": "int",
+      "example": 6000,
+      "appliesTo": "next-task"
     },
     "check.maxFileMB": {
       "group": "Loop",
       "label": "Max file MB",
       "help": "The maximum file size in MB for checks.",
       "type": "int",
-      "unit": "MB"
+      "unit": "MB",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "check.selfTest": {
       "group": "Loop",
       "label": "Self test",
       "help": "Whether to enable self-tests for checks.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "check.selfTestRuns": {
       "group": "Loop",
       "label": "Self test runs",
       "help": "The number of self-test runs to perform.",
-      "type": "int"
+      "type": "int",
+      "example": 4,
+      "appliesTo": "next-task"
     },
     "check.maxRunsPerVm": {
       "group": "Loop",
       "label": "Max runs per VM",
-      "help": "The maximum number of runs per VM.",
-      "type": "int"
+      "help": "Maximum commands that can execute at the same time on one check VM. Other commands wait for a free execution slot.",
+      "type": "int",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "check.idleStopMin": {
       "group": "Loop",
       "label": "Idle stop min",
       "help": "The minimum idle time in minutes before stopping checks.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 5,
+      "appliesTo": "next-task"
     },
     "improve.enabled": {
       "group": "Advanced",
       "label": "Improve enabled",
       "help": "Whether to enable AI-powered improvements.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "improve.autoApply": {
       "group": "Advanced",
       "label": "Auto apply",
       "help": "Whether improvements are auto-applied.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "improve.minNewChats": {
       "group": "Advanced",
       "label": "Min new chats",
       "help": "Minimum new chats before improvement.",
-      "type": "int"
+      "type": "int",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "improve.minIntervalHours": {
       "group": "Advanced",
       "label": "Min interval hours",
       "help": "Minimum hours between improvements.",
-      "type": "int"
+      "type": "int",
+      "example": 24,
+      "appliesTo": "next-task"
     },
     "improve.maxCheckerCallsPerRun": {
       "group": "Advanced",
       "label": "Max checker calls per run",
       "help": "Maximum checker calls per improvement run.",
-      "type": "int"
+      "type": "int",
+      "example": 4,
+      "appliesTo": "next-task"
     },
     "improve.maxRefinerCalls": {
       "group": "Advanced",
       "label": "Max refiner calls",
       "help": "Maximum refiner calls per improvement.",
-      "type": "int"
+      "type": "int",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "improve.maxJudgeProposals": {
       "group": "Advanced",
       "label": "Max judge proposals",
       "help": "Maximum judge proposals per improvement.",
-      "type": "int"
+      "type": "int",
+      "example": 6,
+      "appliesTo": "next-task"
     },
     "improve.maxDiffLines": {
       "group": "Advanced",
       "label": "Max diff lines",
       "help": "Maximum diff lines to process.",
-      "type": "int"
+      "type": "int",
+      "example": 40,
+      "appliesTo": "next-task"
     },
     "improve.coreMaxBytes": {
       "group": "Advanced",
       "label": "Core max bytes",
       "help": "Maximum bytes for core operations.",
-      "type": "int"
+      "type": "int",
+      "example": 5120,
+      "appliesTo": "next-task"
     },
     "improve.analystModel": {
       "group": "Advanced",
       "label": "Analyst model",
       "help": "The model used for analysis.",
-      "type": "string"
+      "type": "string",
+      "example": "sonnet",
+      "appliesTo": "next-task"
     },
     "improve.timeoutSec": {
       "group": "Advanced",
       "label": "Timeout seconds",
       "help": "Timeout for improvement operations.",
-      "type": "int"
+      "type": "int",
+      "example": 300,
+      "appliesTo": "next-task"
     },
     "improve.measureMinChats": {
       "group": "Advanced",
       "label": "Measure min chats",
       "help": "Minimum chats to measure improvement.",
-      "type": "int"
+      "type": "int",
+      "example": 2,
+      "appliesTo": "next-task"
     },
     "improve.humanOnly": {
       "group": "Advanced",
       "label": "Human-only globs",
       "help": "File globs that require human approval; the self-improver may never change these.",
       "type": "list",
-      "advanced": true
+      "advanced": true,
+      "example": [
+        "setup/**",
+        "vm/**",
+        "config/profiles/**",
+        "bin/agentcli.mjs",
+        "bin/improve*.mjs",
+        "bin/power.mjs",
+        "bin/redteam.mjs",
+        "bin/lockdown*",
+        "skill/redteam/SCOPE.md",
+        "test/improve*.mjs",
+        "install.ps1",
+        "setup.ps1",
+        "**/*lockdown*",
+        "**/*secret*"
+      ],
+      "appliesTo": "next-task"
     },
     "improve.distill.enabled": {
       "group": "Advanced",
       "label": "Distill enabled",
       "help": "Allow skill distillation / new-skill runs.",
       "type": "bool",
-      "advanced": true
+      "advanced": true,
+      "example": true,
+      "appliesTo": "next-task"
     },
     "improve.distill.minFailRate": {
       "group": "Advanced",
       "label": "Min fail rate",
       "help": "Category first-pass failure rate that triggers distillation.",
       "type": "number",
-      "advanced": true
+      "advanced": true,
+      "example": 0.3,
+      "appliesTo": "next-task"
     },
     "improve.distill.minLessons": {
       "group": "Advanced",
       "label": "Min lessons",
       "help": "Lessons+suggestions per category within the window that trigger distillation.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 5,
+      "appliesTo": "next-task"
     },
     "improve.distill.minTasks": {
       "group": "Advanced",
       "label": "Min tasks",
       "help": "Minimum tasks in a category before its failure rate counts.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 5,
+      "appliesTo": "next-task"
     },
     "improve.distill.windowDays": {
       "group": "Advanced",
       "label": "Window days",
       "help": "Days to look back for distillation analysis.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 30,
+      "appliesTo": "next-task"
     },
     "improve.distill.maxRunsPerDay": {
       "group": "Advanced",
       "label": "Max runs per day",
-      "help": "Maximum distillation runs per day.",
+      "help": "Maximum automatic distillation runs per day. Further runs wait for the next daily budget.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 1,
+      "appliesTo": "next-task"
     },
     "improve.distill.tokenBudget": {
       "group": "Advanced",
       "label": "Token budget",
       "help": "Estimated cloud tokens per distill run.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 60000,
+      "appliesTo": "next-task"
     },
     "improve.distill.maxIterations": {
       "group": "Advanced",
       "label": "Max iterations",
       "help": "Maximum iterations for distillation.",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "improve.distill.notLocalBelow": {
       "group": "Advanced",
       "label": "Not local below",
       "help": "Held-out pass rate below which a category is marked notLocal.",
       "type": "number",
-      "advanced": true
+      "advanced": true,
+      "example": 0.25,
+      "appliesTo": "next-task"
     },
     "improve.distill.noopAbove": {
       "group": "Advanced",
       "label": "Noop above",
       "help": "Baseline held-out pass rate above which nothing is done.",
       "type": "number",
-      "advanced": true
+      "advanced": true,
+      "example": 0.9,
+      "appliesTo": "next-task"
     },
     "improve.distill.maxDiffLines": {
       "group": "Advanced",
       "label": "Max diff lines",
       "help": "Changed-line cap for a distilled skill rewrite (replaces maxDiffLines for distill only).",
       "type": "int",
-      "advanced": true
+      "advanced": true,
+      "example": 150,
+      "appliesTo": "next-task"
     },
     "improve.distill.benchDir": {
       "group": "Advanced",
       "label": "Bench dir",
       "help": "Benchmark directory for distillation.",
       "type": "string",
-      "advanced": true
+      "advanced": true,
+      "example": "tools/bench",
+      "appliesTo": "next-task"
     },
     "improve.distill.skills": {
       "group": "Advanced",
       "label": "Skills",
       "help": "Map of category to skill file relative to repo (e.g. {\"testing\":\"skill/local-coder/ref/TESTING.md\"}).",
       "type": "list",
-      "advanced": true
+      "advanced": true,
+      "example": {},
+      "appliesTo": "next-task"
     },
     "sections.auto": {
       "group": "Advanced",
       "label": "Sections auto",
       "help": "Whether sections are created automatically.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "sections.maxFileLines": {
       "group": "Advanced",
       "label": "Max file lines",
       "help": "The maximum number of lines in a file before it's split.",
-      "type": "int"
+      "type": "int",
+      "example": 1500,
+      "appliesTo": "next-task"
     },
     "sections.minOversized": {
       "group": "Advanced",
       "label": "Min oversized",
       "help": "The minimum number of oversized sections before splitting.",
-      "type": "int"
+      "type": "int",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "sections.maxSectionLines": {
       "group": "Advanced",
       "label": "Max section lines",
       "help": "The maximum number of lines in a section.",
-      "type": "int"
+      "type": "int",
+      "example": 300,
+      "appliesTo": "next-task"
     },
     "sections.hugeSectionLines": {
       "group": "Advanced",
       "label": "Huge section lines",
       "help": "The number of lines at which a section is considered huge.",
-      "type": "int"
+      "type": "int",
+      "example": 1000,
+      "appliesTo": "next-task"
     },
     "sections.chunkLines": {
       "group": "Advanced",
       "label": "Chunk lines",
       "help": "The number of lines in each chunk.",
-      "type": "int"
+      "type": "int",
+      "example": 2000,
+      "appliesTo": "next-task"
     },
     "sections.targetMin": {
       "group": "Advanced",
       "label": "Target min",
       "help": "The minimum target number of lines per section.",
-      "type": "int"
+      "type": "int",
+      "example": 80,
+      "appliesTo": "next-task"
     },
     "sections.targetMax": {
       "group": "Advanced",
       "label": "Target max",
       "help": "The maximum target number of lines per section.",
-      "type": "int"
+      "type": "int",
+      "example": 220,
+      "appliesTo": "next-task"
     },
     "report": {
       "group": "Loop",
       "label": "Report",
       "help": "Whether to enable report generation.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "compact.enabled": {
       "group": "Advanced",
       "label": "Compact enabled",
       "help": "Whether compact mode is enabled.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "compact.thresholdTokens": {
       "group": "Advanced",
       "label": "Threshold tokens",
       "help": "The token threshold for triggering compaction.",
-      "type": "int"
+      "type": "int",
+      "example": 14000,
+      "appliesTo": "next-task",
+      "tunable": true
     },
     "compact.keepTurns": {
       "group": "Advanced",
       "label": "Keep turns",
       "help": "The number of turns to keep during compaction.",
-      "type": "int"
+      "type": "int",
+      "example": 4,
+      "appliesTo": "next-task"
     },
     "compact.minToolChars": {
       "group": "Advanced",
       "label": "Min tool chars",
       "help": "The minimum number of characters in a tool call to keep.",
-      "type": "int"
+      "type": "int",
+      "example": 1500,
+      "appliesTo": "next-task"
     },
     "compact.minReasoningChars": {
       "group": "Advanced",
       "label": "Min reasoning chars",
       "help": "The minimum number of characters in reasoning to keep.",
-      "type": "int"
+      "type": "int",
+      "example": 700,
+      "appliesTo": "next-task"
     },
     "compact.maxSections": {
       "group": "Advanced",
       "label": "Max sections",
       "help": "The maximum number of sections to keep.",
-      "type": "int"
+      "type": "int",
+      "example": 12,
+      "appliesTo": "next-task"
     },
     "compact.concurrency": {
       "group": "Advanced",
       "label": "Concurrency",
       "help": "The concurrency level for compaction.",
-      "type": "int"
+      "type": "int",
+      "example": 4,
+      "appliesTo": "next-task"
     },
     "compact.maxCompactions": {
       "group": "Advanced",
       "label": "Max compactions",
       "help": "The maximum number of compaction operations.",
-      "type": "int"
+      "type": "int",
+      "example": 3,
+      "appliesTo": "next-task"
     },
     "library.autoLibrarian": {
       "group": "Memory & library",
       "label": "Auto librarian",
       "help": "Whether the librarian runs automatically.",
-      "type": "bool"
+      "type": "bool",
+      "example": true,
+      "appliesTo": "next-task"
     },
     "library.librarianMinPending": {
       "group": "Memory & library",
       "label": "Librarian min pending",
       "help": "The minimum number of pending items before the librarian runs.",
-      "type": "int"
+      "type": "int",
+      "example": 40,
+      "appliesTo": "next-task"
     },
     "library.librarianMinGapMin": {
       "group": "Memory & library",
       "label": "Librarian min gap min",
       "help": "The minimum gap in minutes before the librarian runs.",
       "type": "int",
-      "unit": "min"
+      "unit": "min",
+      "example": 15,
+      "appliesTo": "next-task"
+    },
+    "server.cacheReuseTokens": {
+      "group": "GPU & server",
+      "label": "Prompt cache reuse chunk",
+      "help": "Minimum matching chunk in tokens to reuse by shifting the prompt cache. Zero disables shifting. Smaller chunks may help repeated prompts.",
+      "type": "int",
+      "min": 0,
+      "unit": "tokens",
+      "advanced": true,
+      "tunable": true,
+      "appliesTo": "server-restart",
+      "example": 256
     }
   },
   "improve.enabled": {

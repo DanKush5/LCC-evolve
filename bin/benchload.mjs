@@ -180,6 +180,7 @@ export async function runBenchload({
     ok: true,
     requests: results.length,
     completed: succeeded.length,
+    concurrency:conc,
     errors: results.length - succeeded.length,
     kvFail: results.filter(r => r.kvFail).length,
     promptTokens,

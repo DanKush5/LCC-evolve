@@ -71,12 +71,12 @@ export async function ensureRunning(home = HOME, { spawnFn = spawn, alive = pidA
 }
 
 // Open at most once per lc server start. `serverKey` identifies that start (e.g. its pid/time).
-export async function autoOpenAfterStart(home, { serverKey, noGui = false, env = process.env, opener = openBrowser, ...inj } = {}) {
+export async function autoOpenAfterStart(home, { serverKey, startedBy = 'lc start', noGui = false, env = process.env, opener = openBrowser, ...inj } = {}) {
   if (noGui) return { skipped: '--no-gui' };
   if (!guiSettings(home).autoOpen) return { skipped: 'gui.autoOpen is false (lc config set gui.autoOpen true)' };
   const blocked = autoOpenBlocked(env);
   if (blocked) return { skipped: blocked };
-  const { st } = await ensureRunning(home, { ...inj, startedBy: 'lc start' });
+  const { st } = await ensureRunning(home, { ...inj, startedBy });
   const key = String(serverKey ?? Date.now());
   if (st.openedFor === key) return { st, opened: false };
   opener(guiUrl(st));

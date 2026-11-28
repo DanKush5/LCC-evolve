@@ -56,13 +56,37 @@ export function gpuLines(emit, now = Date.now) {
   };
 }
 
+// Windows exposes the same GPU engine and memory counters for AMD, Intel and NVIDIA.
+// Aggregate process counters for each physical engine before taking the busiest engine.
+const windowsGpuCounters = `
+$ErrorActionPreference='Stop'
+while ($true) {
+  $engines = @{}
+  foreach ($row in (Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine)) {
+    $engine = $row.Name -replace '^pid_\\d+_', ''
+    $engines[$engine] += [double]$row.UtilizationPercentage
+  }
+  $mem = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory)
+  $util = if ($engines.Count) { [Math]::Min(100,($engines.Values | Measure-Object -Maximum).Maximum) } else { 'N/A' }
+  $mb = if ($mem.Count) { [Math]::Round(($mem | Measure-Object DedicatedUsage -Sum).Sum / 1MB) } else { 'N/A' }
+  [Console]::WriteLine("0,$util,$mb")
+  Start-Sleep -Seconds 5
+}`;
+
 function gpuStream(emit, ended) {
-  const child = spawn('nvidia-smi', ['--query-gpu=index,utilization.gpu,memory.used',
-    '--format=csv,noheader,nounits', '--loop=5'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-  child.stdout.setEncoding('utf8').on('data', gpuLines(emit));
-  child.on('error', () => {}); // close follows error, including ENOENT
-  child.once('close', ended);
-  return () => child.kill();
+  let stopped = false, child;
+  function start(cmd,args,fallback) {
+    child = spawn(cmd,args,{stdio:['ignore','pipe','ignore'],windowsHide:true});
+    child.stdout.setEncoding('utf8').on('data',gpuLines(emit));
+    child.on('error',()=>{});
+    child.once('close',()=>{
+      if (!stopped && fallback && process.platform==='win32') {
+        start('powershell.exe',['-NoProfile','-NonInteractive','-Command',windowsGpuCounters],false);
+      } else ended();
+    });
+  }
+  start('nvidia-smi',['--query-gpu=index,utilization.gpu,memory.used','--format=csv,noheader,nounits','--loop=5'],true);
+  return ()=>{stopped=true;child.kill();};
 }
 
 export function windowStats(samples) {
