@@ -112,7 +112,7 @@ export function validateWorker(w) {
   num(w, 'port', 'worker.', { int: true, min: 1, max: 65535 });
   if (w.name !== undefined && typeof w.name !== 'string') bad('worker.name', 'name must be text (empty = use the host name of this PC)');
   if (w.keyFile !== undefined && (typeof w.keyFile !== 'string' || !w.keyFile.trim())) bad('worker.keyFile', 'keyFile must not be empty; use the default secrets/fleet-key.txt or remove the key');
-  bool(w, 'model', 'worker.');
+  bool(w, 'model', 'worker.'); bool(w, 'allowPowerOff', 'worker.');
   if (w.jobs !== undefined) {
     if (!isObj(w.jobs)) bad('worker.jobs', 'jobs must be a set of fields (enabled, max, ...)');
     else {
@@ -150,7 +150,10 @@ export function workerLocal(home, cfg) {
   let pid = 0; try { const p = +fs.readFileSync(path.join(home, 'state', 'worker.pid'), 'utf8'); if (p && pidAlive(p)) pid = p; } catch {}
   let act = {}; try { act = JSON.parse(fs.readFileSync(fleet.workerStateFile(home), 'utf8')) || {}; } catch {}
   const o = wk.workerOpts(cfg), pause = wk.readPause(home);
-  return { configured: !!cfg.worker, running: !!pid, pid: pid || null, name: o.name, host: o.host, port: o.port,
+  let accessState;
+  try { accessState = fs.readFileSync(wk.blockFile(home), 'utf8'); } catch {}
+  return { blocked: wk.isBlocked(home), awaitingEnrollment: accessState === 'awaiting-enrollment',
+    canDisableAdapterWake: process.platform === 'win32', configured: !!cfg.worker, running: !!pid, pid: pid || null, name: o.name, host: o.host, port: o.port,
     paused: pause ? { mode: pause.mode, reason: pause.reason || '', auto: !!pause.auto, applied: !!pause.applied } : null,
     inflight: pid ? act.inflight || 0 : 0, jobs: pid ? act.jobs || 0 : 0, model: o.model, jobsEnabled: o.jobs.enabled !== false };
 }
@@ -172,11 +175,11 @@ export async function fleetInfo(home) {
     const a = n === 'local' ? serviceStatus(home, localPolicy(cfg, home)) : r.availability;
     const window = serviceWindow(fleet.machineHours(m, cfg), Date.now(), m?.drainMinutes);
     const reason = n !== 'local' && window.reason || (a?.retryAt && a.retryAt < Date.now() && !r.up ? null : a?.reason) || (m && fleet.remoteHold(m, a));
-    return { name: n, availability: a, admissionReason: reason || null, local: n === 'local', up: !!r.up,
+    return { name: n, calibrated:r.calibrated, throughput:r.throughput, availability: a, admissionReason: reason || null, local: n === 'local', up: !!r.up,
       paused: r.paused ? { mode: r.paused.mode, reason: r.paused.reason || '', auto: !!r.paused.auto } : null,
       model: !b ? null : r.model ? { disabled: !!r.model.disabled, loaded: !!r.model.up, starting: !!r.model.starting, slots: r.model.slots ?? b.tasks ?? null, busy: r.model.busy || 0, vision: !!(r.model.vision || b.vision) } : { unknown: true },
       jobs: m && m.jobs !== false && r.jobs ? { enabled: r.jobs.enabled !== false, running: r.jobs.running || 0, max: r.jobs.max ?? null, cpu: String(r.jobs.cpu || '').trim().slice(0, 40) } : null,
-      canWake: !!m?.mac && !window.reason && !(a?.retryAt > Date.now()) && !(m && a && fleet.remoteHold(m, a) === 'Fleet daily budget reached'), lastWake: s.wake?.[n] || null, error: r.up ? '' : (r.err || '') };
+      canWake: r.allowWake !== false && o.wake.enabled && m?.wake !== false && !!m?.mac && !window.reason && !(a?.retryAt > Date.now()) && !(m && a && fleet.remoteHold(m, a) === 'Fleet daily budget reached'), lastWake: s.wake?.[n] || null, error: r.up ? '' : (r.err || '') };
   });
   return out;
 }
@@ -201,7 +204,62 @@ export function makeKey(home) {
 
 export const WORKER_ACTIONS = ['start', 'pause', 'stop', 'resume'];
 export async function workerAction(home, sub) {
+  if (['off-day','block','allow-join'].includes(sub)) {
+    const cfg = resolveConfig({ home });
+    if (!cfg.worker) return { status: 409, body: { error: 'Configure the worker role first' } };
+    const file = wk.blockFile(home);
+    if (sub === 'allow-join') {
+      if (!wk.isBlocked(home)) return { status: 409, body: { error: 'Fleet access is already allowed' } };
+      fs.writeFileSync(file, 'awaiting-enrollment');
+      return { status: 200, body: { ok: true, output: 'Ready for a new signed invitation. Previous credentials are blocked.' } };
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (sub === 'block') fs.writeFileSync(file, 'blocked');
+    wk.setPause(home, { mode: sub === 'block' ? 'blocked' : 'day', reason: sub === 'block' ? 'Access revoked by owner' : 'Off until explicitly resumed' });
+    if (sub === 'block') fs.rmSync(path.join(home,'secrets','joining.json'),{force:true});
+    if (!workerLocal(home,cfg).running) {
+      const r = await runLc(home,'dashboard-server',['stop']);
+      if (!r.ok) return {status:500,body:{error:'Access policy saved. Could not stop the local server: ' + r.output}};
+    }
+    return { status: 200, body: { ok: true, output: sub === 'block' ? 'Fleet access blocked. Check hardware wake settings below.' : 'Worker paused until resumed.' } };
+  }
+  if (sub === 'resume' && wk.isBlocked(home)) return { status: 409, body: { error: 'New local enrollment is required' } };
   if (!WORKER_ACTIONS.includes(sub)) return { status: 404, body: { error: `unknown worker action "${sub}"; use ${WORKER_ACTIONS.join(', ')}` } };
   const r = await runLc(home, 'worker', [sub], { timeoutMs: 120000 });
   return { status: 200, body: r };
+}
+
+export async function machineAction(home, name, action) {
+  const cfg = resolveConfig({ home });
+  const m = fleet.fleetOpts(cfg).machines.find(m => m.name === name);
+  if (!fleet.enabled(cfg) || !m || fleet.revoked(home,m)) return { status: 404, body: { error: 'Worker unavailable' } };
+  if (action === 'wake') {
+    const r = await wakeMachines(home,name);
+    if (!r.body.sent?.includes(name)) return {status:409,body:{error:r.body.error || 'Wake skipped by fleet policy'}};
+    const deadline = Date.now() + fleet.fleetOpts(cfg).wake.waitSec * 1000;
+    do {
+      if (fleet.revoked(home,m)) return {status:403,body:{error:'Worker revoked access'}};
+      try {
+        const status = await fleet.request(fleet.machineUrl(m)+'/status',{key:fleet.machineKey(home,cfg,m),timeoutMs:2000});
+        if (status.status===403 && status.json?.revoked) {fleet.rememberBlock(home,m);return {status:403,body:{error:'Worker revoked access'}};}
+        if (status.status===200 && status.json?.name) {
+          if (status.json.paused?.mode === 'day') return machineAction(home,name,m.model === false ? 'resume' : 'start');
+          return {status:200,body:{ok:true,output:name+' is online'}};
+        }
+      } catch {}
+      await new Promise(resolve=>setTimeout(resolve,2000));
+    } while(Date.now()<deadline);
+    return {status:200,body:{ok:true,output:'Wake packet sent. Worker has not yet reported online.'}};
+  }
+  const routes = new Map([['revoke','/control/revoke'], ['test','/status'], ['start','/control/start'], ['resume','/control/resume'], ['stop','/control/stop'], ['power-off','/control/power-off']]);
+  if (!routes.has(action)) return { status: 400, body: { error: 'Unknown worker control' } };
+  try {
+    const r = await fleet.request(fleet.machineUrl(m) + routes.get(action), {
+      method: action === 'test' ? 'GET' : 'POST', key: fleet.machineKey(home,cfg,m), timeoutMs: action === 'start' ? 245000 : 5000
+    });
+    if (r.status === 403 && r.json?.revoked) fleet.rememberBlock(home, m);
+    if (r.status !== 200 || (action === 'test' ? !r.json?.name : !r.json?.ok))
+      return { status: r.status >= 400 ? r.status : 502, body: { error: r.json?.error || 'Unexpected worker response' } };
+    return { status: 200, body: { ok: true, output: action === 'test' ? 'Connected to ' + r.json.name : 'Worker accepted the request' } };
+  } catch (err) { return { status: 502, body: { error: err.message } }; }
 }

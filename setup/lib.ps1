@@ -204,6 +204,15 @@ function Get-GitHubAsset {
         [string]$Name
     )
     
+    if ($env:LC_JOIN_MANIFEST) {
+        $manifest = Read-JsonFile $env:LC_JOIN_MANIFEST
+        $pinned = @($manifest.runtimes | Where-Object { $_.name -eq $Name -and $_.version -eq $Tag })
+        if ($pinned.Count -ne 1 -or $pinned[0].sha256 -notmatch '^[0-9a-f]{64}$') {
+            throw "The signed invitation lacks the hash for $Name"
+        }
+        return $pinned[0]
+    }
+
     $apiUrl = "https://api.github.com/repos/$Repo/releases/tags/$Tag"
     
     $headers = @{

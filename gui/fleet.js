@@ -74,6 +74,7 @@
       const rows = info.status.map(r => el('li', { class: 'fleet-row' },
         el('strong', {}, r.name), ' ' + statusText(r) + '; ' + modelText(r) +
         (r.jobs ? '; jobs ' + (r.jobs.enabled ? r.jobs.running + '/' + r.jobs.max : 'off') + (r.jobs.cpu ? ' (' + r.jobs.cpu + ')' : '') : '') +
+        (r.calibrated ? ' · calibration '+r.calibrated : '') + (Number.isFinite(r.throughput) ? ' · '+Math.round(r.throughput)+' tok/s' : '') +
         (r.admissionReason ? ' · ' + r.admissionReason : '') +
         (Number.isFinite(r.availability?.usedMs) ? ' · ' + Math.floor(r.availability.usedMs / 60000) + ' active min today' : '') +
         (r.lastWake ? '; last wake ' + Math.round((Date.now() - r.lastWake) / 60000) + ' min ago' : '') + ' ',
@@ -89,7 +90,10 @@
 
     async function refresh() {
       try { info = await api('GET', '/api/fleet'); } catch (e) { info = null; msg = 'Status failed: ' + e.message; }
-      if (!dead) updateStatus();
+      if (!dead) {
+        updateStatus();
+        try {await container.querySelector('section.enrollment')?.refresh?.();}catch(e){msg=e.message;updateStatus();}
+      }
     }
     function updateStatus() {
       const a = container.querySelector('#fleet-status'), b = container.querySelector('#fleet-wstatus'), m = container.querySelector('#fleet-msg');
@@ -106,7 +110,7 @@
       errs = {};
       const f = clone(fleet), w = worker ? clone(worker) : null;
       f.enabled = role === 'orchestrator';
-      const body = { fleet: Object.keys(f).length ? f : null, worker: role === 'single' ? null : (w || {}) };
+      const body = { fleet: Object.keys(f).length ? f : null, worker: role === 'worker' ? (w || {}) : null };
       if (role === 'worker' && !w) body.worker = {};
       try {
         await api('PUT', '/api/user', body);
@@ -129,9 +133,9 @@
       return el('div', { class: 'fleet-machine' },
         el('div', { class: 'fleet-grid' },
           field('Name', m, 'name', { errKey: p + 'name', placeholder: 'gpu-pc' }),
-          field('Host / IP', m, 'host', { errKey: p + 'host', placeholder: '192.168.1.20' }),
+          field('Host / IP', m, 'host', { errKey: p + 'host', placeholder: '192.168.1.20', help:'Use the IPv4 address shown by ipconfig on the worker.' }),
           field('Port', m, 'port', { num: true, errKey: p + 'port', placeholder: '8090' }),
-          field('MAC (for wake)', m, 'mac', { errKey: p + 'mac', placeholder: 'AA:BB:CC:DD:EE:FF' })),
+          field('MAC (for wake)', m, 'mac', { errKey: p + 'mac', placeholder: 'AA:BB:CC:DD:EE:FF', help:'Use the physical Ethernet address shown by getmac.' })),
         el('div', { class: 'fleet-grid' },
           check('Use its model', () => hasModel, v => { if (v) { if (m.model === false) delete m.model; } else m.model = false; draw(); }),
           hasModel ? field('Tasks', mdl(), 'tasks', { num: true, errKey: p + 'model.tasks' }) : null,
@@ -144,6 +148,11 @@
           field('Wake and dispatch hours', m, 'serviceHours', { placeholder: m.serviceHours === '' ? 'All day' : '08:00-23:00', errKey: p + 'serviceHours', help: 'Orchestrator clock. Clear a saved range for all day.' }),
           field('Drain before cutoff (min)', m, 'drainMinutes', { num: true, placeholder: '10', errKey: p + 'drainMinutes' }),
           field('Daily active-minute budget', m, 'dailyActiveMinutes', { num: true, placeholder: '0', errKey: p + 'dailyActiveMinutes', help: '0 means unlimited. Uses active time reported by this worker.' })),
+        el('button', {class:'button',onclick:()=>act('/api/fleet/control',{name:m.name,action:'test'},'Connected')},'Test connection'),
+        m.enrollmentId && el('button',{class:'button',onclick:async()=>{
+          if(!confirm('Revoke this worker and remove its credential?'))return;
+          try {const r=await api('POST','/api/fleet/revoke',{name:m.name});msg=r.output;await ctx.reloadConfig();load();draw();await refresh();}catch(e){msg=e.message;updateStatus();}
+        }},'Revoke enrollment'),
         el('button', { class: 'button', onclick: () => { fleet.machines.splice(i, 1); draw(); } }, 'Remove machine'));
     }
 
@@ -153,6 +162,7 @@
         ...['auto', 'remote', 'local'].map(v => el('option', { value: v, selected: (fleet.jobs.route || 'auto') === v ? true : null }, v)));
       route.value = fleet.jobs.route || 'auto';
       return [
+        window.LCEnroll.panel(el,api,'orchestrator',async()=>{await ctx.reloadConfig();load();draw();await refresh();}),
         section('Orchestrator',
           check('Use this PC\'s own model too', () => fleet.useLocal !== false, v => { fleet.useLocal = v; draw(); }),
           fleet.useLocal === false ? el('div', { class: 'banner' }, 'This PC has no model of its own here, so calibration must be run on each worker PC itself (lc calibrate there); the Calibration page only tunes the model on this PC.') : null,
@@ -178,12 +188,15 @@
       worker.jobs = worker.jobs || {}; worker.autoPause = worker.autoPause || {};
       const btn = (label, sub, okMsg) => el('button', { class: 'button', onclick: () => act('/api/worker/' + sub, {}, okMsg) }, label);
       return [
+        window.LCEnroll.panel(el,api,'worker',async()=>{await ctx.reloadConfig();load();draw();await refresh();}),
         section('Worker',
           el('div', { class: 'fleet-grid' },
             field('Name', worker, 'name', { errKey: 'worker.name', placeholder: '(host name)' }),
             field('Listen address', worker, 'host', { errKey: 'worker.host', placeholder: '0.0.0.0' }),
             field('Port', worker, 'port', { num: true, errKey: 'worker.port', placeholder: '8090' }),
             field('Max parallel jobs', worker.jobs, 'max', { num: true, errKey: 'worker.jobs.max', placeholder: '2' })),
+          check('Allow remote PC shutdown', () => worker.allowPowerOff, v => worker.allowPowerOff=v),
+          check('Allow Wake on LAN on enrollment', () => worker.allowWake, v => worker.allowWake=v),
           check('Pause automatically while a game uses the GPU', () => worker.autoPause.enabled, v => { worker.autoPause.enabled = v; }),
           errFor('worker.autoPause')),
         section('Worker control', el('div', { id: 'fleet-wstatus' }, workerStatus()),
@@ -195,7 +208,7 @@
     function draw() {
       if (dead) return;
       container.textContent = '';
-      const radio = (v, label) => el('label', { class: 'fleet-check' }, el('input', { type: 'radio', name: 'fleet-role', checked: role === v, onchange: () => { role = v; if (v === 'worker' && !worker) worker = {}; draw(); } }), ' ' + label);
+      const radio = (v, label) => el('label', { class: 'fleet-check' }, el('input', { type: 'radio', name: 'fleet-role', checked: role === v, onchange: () => { role = v; if (v === 'worker' && !worker) worker = {}; if(v==='orchestrator' && fleet.useLocal===undefined)fleet.useLocal=false; draw(); } }), ' ' + label);
       container.appendChild(el('div', { class: 'fleet-panel' },
         el('h2', {}, 'Fleet'),
         section('Role', radio('single', 'Single PC'), radio('orchestrator', 'Orchestrator'), radio('worker', 'Worker'), el('div', { class: 'field-help' }, ROLE_HELP[role])),

@@ -14,6 +14,7 @@ function isKnown(key, defaults) {
 function validateType(key, value, defaultVal, schemaEntry) {
   const errs = [];
   const type = schemaEntry?.type;
+  if (value === null && defaultVal === null) return [];
   if (type === 'int') {
     if (typeof value !== 'number' || !Number.isInteger(value) || !Number.isFinite(value)) {
       errs.push(`int must be an integer number`);
@@ -41,7 +42,9 @@ function validateType(key, value, defaultVal, schemaEntry) {
     }
   } else if (type === 'list') {
     if (!Array.isArray(value)) {
-      errs.push(`list must be an array`);
+      errs.push('list must be an array');
+    } else if (schemaEntry.itemType === 'number') {
+      value.forEach((n,i)=>{if(!Number.isFinite(n) || n < schemaEntry.itemMin || n > schemaEntry.itemMax) errs.push('Item '+(i+1)+' must be a number from 0 to 2');});
     }
   } else if (type === 'map') {
     if (typeof value !== 'object' || Array.isArray(value) || value === null) {
@@ -78,7 +81,9 @@ export function applyUserChanges(home, body = {}) {
     }
     const defaultVal = getKey(defaults, key);
     const schemaEntry = schema?.[key];
-    if (JSON.stringify(value) === JSON.stringify(defaultVal)) {
+    if (schemaEntry?.readOnly) { errs.push({key,msg:'This value comes from the selected provider profile'}); continue; }
+    const calibrated = getKey(candidate.calibration?.values,key);
+    if (JSON.stringify(value) === JSON.stringify(defaultVal) && calibrated === undefined) {
       delKey(candidate, key);
     } else {
       setKey(candidate, key, value);
@@ -102,6 +107,8 @@ export function applyUserChanges(home, body = {}) {
     if (body[sec] === undefined) continue;
     if (body[sec] === null) delete candidate[sec]; else candidate[sec] = body[sec];
   }
+
+  if (body.setupDone === true) candidate.setupDone = true;
 
   if (body.profile !== undefined) {
     const defaultProfile = defaults.profile;

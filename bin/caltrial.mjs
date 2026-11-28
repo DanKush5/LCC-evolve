@@ -1,7 +1,7 @@
 // caltrial.mjs - Real server trial runner for lc-kit
 // Exports: makeTrialRunner, makeConcurrencyProbe, startServer
 
-import { spawn, execSync, execFileSync } from 'node:child_process';
+import { fork, execSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,10 +35,19 @@ export function startServer({
     ...buildServerArgs({ host: '127.0.0.1', port, ...sv }),
   ];
 
-  const proc = spawn(sv.exe, args, {
-    windowsHide: true,
-    stdio: 'pipe',
+  const proc = fork(new URL('./calibration-watchdog.mjs',import.meta.url),[],{
+    execArgv:[],stdio:['ignore','ignore','pipe','ipc'],windowsHide:true
   });
+  let modelPid;
+  const closed = new Promise(resolve => {
+    proc.once('exit',resolve);
+    proc.once('error',resolve);
+  });
+  proc.on('message',m=>{if(m?.pid)modelPid=m.pid;});
+  const send = msg => { if(proc.connected)proc.send(msg,()=>{}); };
+  send({exe:sv.exe,args});
+  const heartbeat=setInterval(()=>send('alive'),3000);
+  closed.then(()=>clearInterval(heartbeat));
   let stderrLines = [];
   proc.on('error', (e) => stderrLines.push(String(e)));
   proc.stderr.on('data', (chunk) => {
@@ -51,17 +60,8 @@ export function startServer({
 
   return {
     proc,
-    stop: async () => {
-      try {
-        if (os.platform() === 'win32') {
-          execSync(`taskkill /PID ${proc.pid} /T /F`, { stdio: 'ignore' });
-        } else {
-          proc.kill('SIGKILL');
-        }
-      } catch (e) {
-        // Ignore kill errors
-      }
-    },
+    modelPid:()=>modelPid,
+    stop: async () => { send('stop'); await closed; },
     getStderr: () => stderrLines.join('\n'),
   };
 }
@@ -120,7 +120,7 @@ function getRamMB(pid) {
 
 const fetchHealth = async (targetPort) => {
   try {
-    const res = await fetch(`http://127.0.0.1:${targetPort}/health`);
+    const res = await fetch(`http://127.0.0.1:${targetPort}/health`, {signal:AbortSignal.timeout(1200)});
     return res.status === 200;
   } catch {
     return false;
@@ -138,7 +138,7 @@ const fetchHealth = async (targetPort) => {
  * @param {number} [opts.startTimeoutSec=60]
  * @returns {Promise<{ ok: boolean, reason: string, vramMB: number, ramMB: number, stop: () => Promise<void> }>}
  */
-async function startServerWithHealth({ cfg, flat, port, exeArgs = [], exec, startTimeoutSec = 60 }) {
+async function startServerWithHealth({ cfg, flat, port, exeArgs = [], exec, signal, startTimeoutSec = 60 }) {
   const model = flat.server?.model ?? cfg?.server?.model;
   if (!model) {
     return { ok: false, reason: 'missing server.model', vramMB: 0, ramMB: 0, stop: async () => {} };
@@ -147,11 +147,11 @@ async function startServerWithHealth({ cfg, flat, port, exeArgs = [], exec, star
   // Measure baseline VRAM before spawn
   const baselineVramMB = getVramMB(exec) ?? 0;
 
-  const { proc: p, stop, getStderr } = startServer({ cfg, flat, model, port, exeArgs });
+  const { proc: p, stop, getStderr, modelPid } = startServer({ cfg, flat, model, port, exeArgs });
 
   // Poll for health; abort early if the process exits
   const start = Date.now();
-  while (Date.now() - start < startTimeoutSec * 1000) {
+  while (!signal?.aborted && Date.now() - start < startTimeoutSec * 1000) {
     if (p.exitCode !== null || p.signalCode !== null) {
       const lastLine = (getStderr() || '').trim().split('\n').pop();
       return { ok: false, reason: `server exited (${p.exitCode ?? p.signalCode}): ${lastLine}`, vramMB: 0, ramMB: 0, stop };
@@ -159,7 +159,7 @@ async function startServerWithHealth({ cfg, flat, port, exeArgs = [], exec, star
     if (await fetchHealth(port)) {
       // Server is healthy
       const vramMB = getVramMB(exec) ?? 0;
-      const ramMB = getRamMB(p.pid);
+      const ramMB = modelPid() ? getRamMB(modelPid()) : 0;
       const freeMB = getFreeVramMB(exec);
       if (freeMB !== null && freeMB < SPILL_MARGIN_MB) {
         await stop();
@@ -214,10 +214,10 @@ export function makeConcurrencyProbe({
     }
 
     const controller = new AbortController();
-    signal?.addEventListener('abort', () => controller.abort(), { once: true });
+
 
     try {
-      const { ok, vramMB, ramMB, stop } = await startServerWithHealth({ cfg, flat: bestFlat, port, exeArgs, exec, startTimeoutSec });
+      const { ok, vramMB, ramMB, stop } = await startServerWithHealth({ cfg, flat: bestFlat, port, exeArgs, exec, signal, startTimeoutSec });
       server = { stop };
 
       if (!ok) {
@@ -230,16 +230,10 @@ export function makeConcurrencyProbe({
         return { score: 0 };
       }
 
-      const {
-        ctx,
-        parallel,
-        kvUnified,
-        coordination = {},
-      } = bestFlat.server || {};
-
-      const maxActiveTasks = coordination.maxActiveTasks ?? parallel;
-      const concurrency = Math.min(level ?? parallel, maxActiveTasks);
-      const ctxPerSlot = kvUnified ? ctx / parallel : ctx;
+      const ctx = bestFlat['server.ctx'] ?? bestFlat.server?.ctx ?? cfg.server.ctx;
+      const parallel = bestFlat['server.parallel'] ?? bestFlat.server?.parallel ?? cfg.server.parallel;
+      const concurrency = Math.min(level,parallel);
+      const ctxPerSlot = ctx / parallel;
 
       const keyFromFile = apiKeyFile && home && fs.existsSync(path.resolve(home, apiKeyFile))
         ? fs.readFileSync(path.resolve(home, apiKeyFile), 'utf8').trim()
@@ -250,12 +244,12 @@ export function makeConcurrencyProbe({
         apiKey: keyFromFile ?? apiKey,
         concurrency,
         ctxPerSlot,
-        signal: controller.signal,
+        signal: signal ? AbortSignal.any([signal,controller.signal]) : controller.signal,
       });
 
       const { genTps, errors, requests, kvFail } = bench;
       // score = aggregate generation tok/s (all slots), penalised for errors / KV failures
-      const score = genTps * (1 - Math.min(0.9, errors / requests)) * (kvFail > 0 ? 0.1 : 1);
+      const score = !requests || errors || kvFail || !Number.isFinite(genTps) ? 0 : genTps;
 
       return { score };
     } finally {
@@ -287,6 +281,7 @@ export function makeTrialRunner({
   apiKey,
   exec,
   home,
+  signal,
   startTimeoutSec = 60,
   vramCapMB,
   ramCapMB,
@@ -297,7 +292,7 @@ export function makeTrialRunner({
    * @returns {Promise<TrialResult>}
    */
   async function runTrial(flat) {
-    const { ok, reason, vramMB, ramMB, stop } = await startServerWithHealth({ cfg, flat, port, exeArgs, exec, startTimeoutSec });
+    const { ok, reason, vramMB, ramMB, stop } = await startServerWithHealth({ cfg, flat, port, exeArgs, exec, signal, startTimeoutSec });
 
     // Every early return must stop the server, or it keeps holding the port for the next trial.
     if (!ok) {
@@ -326,15 +321,16 @@ export function makeTrialRunner({
       const bench = await runBenchload({
         baseUrl: `http://127.0.0.1:${port}`,
         apiKey,
+        signal,
         concurrency,
         ctxPerSlot,
       });
 
       const { genTps, errors, requests, kvFail } = bench;
       // score = aggregate generation tok/s (all slots), penalised for errors / KV failures
-      const score = genTps * (1 - Math.min(0.9, errors / requests)) * (kvFail > 0 ? 0.1 : 1);
+      const score = !requests || errors || kvFail || !Number.isFinite(genTps) ? 0 : genTps;
 
-      return { score, ok: true, reason: '', vramMB, ramMB, bench };
+      return { score, ok: score > 0, reason: score > 0 ? '' : 'Benchmark failed', vramMB, ramMB, bench };
     } finally {
       await stop();
     }

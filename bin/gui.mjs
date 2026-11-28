@@ -2,19 +2,30 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { readFileSync } from 'node:fs';
-import { HOME, writeUser, resolveConfig } from './config.mjs';
+import { rmSync, readFileSync } from 'node:fs';
+import { HOME, readUser, writeUser, resolveConfig } from './config.mjs';
 import { sendJson, hostOk, tokenOk, readBody, serveStatic, probeUp, runLc, openBrowser } from './gui-http.mjs';
 import { buildPayload, applyUserChanges, lockChange, modelsInfo, readHw } from './gui-lib.mjs';
-import { fleetInfo, wakeMachines, makeKey, workerAction } from './gui-fleet.mjs';
+import { fleetInfo, wakeMachines, makeKey, workerAction, machineAction } from './gui-fleet.mjs';
 import { createActivity } from './gui-activity.mjs';
 import { createCalibrator } from './gui-calib.mjs';
+import { machineKeyPath } from './fleet-identity.mjs';
+import { setupTools } from './gui-setup.mjs';
+import { enrollment, joinWorker, joinStatus } from './fleet-enroll.mjs';
 import * as L from './guilaunch.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const guiDir = join(__dirname, '..', 'gui');
 
 export function createGuiServer({ home = HOME, root, token, onActivity = () => {}, activity = createActivity({ home, root }) } = {}) {
+  const enroll = enrollment(home);
+  let joining = false;
+  async function workerJoin(action) {
+    if (joining) throw new Error('Enrollment in progress');
+    joining = true;
+    try { return await action(); } finally { joining = false; }
+  }
+  const setup = setupTools(home);
   const calib = createCalibrator(home);
   const server = http.createServer(async (req, res) => {
     onActivity();
@@ -30,19 +41,32 @@ export function createGuiServer({ home = HOME, root, token, onActivity = () => {
     if (u.pathname === '/') return serveStatic(guiDir, '/', res);
     if (u.pathname.startsWith('/api/')) {
       if (!tokenOk(req, token)) return sendJson(res, 401, { error: 'token required' });
-      return handleApi(req, res, u, calib, home, activity);
+      return handleApi(req, res, u, calib, home, activity, enroll, workerJoin, setup);
     }
     return sendJson(res, 404, { error: 'not found' });
   });
-  server.once('close', () => activity.close?.());
+  server.once('listening', () => { activity.start?.(); enroll.resume().catch(e => console.error('Enrollment listener:',e.message)); });
+  server.once('close', () => { activity.close?.(); enroll.close(); });
   return server;
 }
 
-async function handleApi(req, res, u, calib, home, activity) {
+async function handleApi(req, res, u, calib, home, activity, enroll, workerJoin, setup) {
   try {
     const method = req.method;
     switch (method) {
       case 'GET':
+        if (u.pathname === '/api/fleet/bootstrap') {
+          res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'attachment; filename="lc-join.ps1"','Cache-Control':'no-store'});
+          return res.end(readFileSync(join(__dirname,'..','lc-join.ps1')));
+        }
+        if (u.pathname === '/api/setup/check') return sendJson(res,200,await setup.check());
+        if (u.pathname === '/api/setup/install') return sendJson(res,200,setup.status());
+        if (u.pathname === '/api/fleet/enrollments') return sendJson(res,200,enroll.pending());
+        if (u.pathname === '/api/history') {
+          const range = u.searchParams.get('range') || 'hour';
+          if (!['hour','day','week'].includes(range)) return sendJson(res, 400, { error: 'Unknown timeline' });
+          return sendJson(res, 200, activity.history(u.searchParams.get('machine') || 'local', range));
+        }
         if (u.pathname === '/api/activity') return sendJson(res, 200, await activity());
         if (u.pathname === '/api/config') {
           const cfg = resolveConfig({ home });
@@ -74,7 +98,9 @@ async function handleApi(req, res, u, calib, home, activity) {
           const body = await readBody(req);
           const r = applyUserChanges(home, body);
           if (!r.ok) return sendJson(res, 400, { error: 'invalid settings', errors: r.errors });
+          if (readUser(home).worker && !r.user.worker) await workerAction(home,'block');
           writeUser(r.user, home);
+          activity.invalidate?.();
           const cfg = resolveConfig({ home });
           const serverUp = await probeUp(cfg.server.host, cfg.server.port);
           const calibAvail = await calib.available();
@@ -83,6 +109,29 @@ async function handleApi(req, res, u, calib, home, activity) {
         }
         break;
       case 'POST':
+        if (u.pathname === '/api/setup/install') return sendJson(res,200,setup.install(await readBody(req)));
+        if (u.pathname === '/api/fleet/revoke') {
+          const { name } = await readBody(req);
+          const m = readUser(home).fleet?.machines?.find(m=>m.name===name);
+          if (!m?.enrollmentId) return sendJson(res,400,{error:'Select an enrolled worker'});
+          const r = await machineAction(home,name,'revoke');
+          const user = readUser(home);
+          user.fleet.machines = user.fleet.machines.filter(v=>v.enrollmentId!==m.enrollmentId);
+          writeUser(user,home);
+          rmSync(machineKeyPath(home,m.enrollmentId),{force:true});
+          enroll.revoke(m.enrollmentId);
+          activity.invalidate?.();
+          return sendJson(res,200,{ok:true,output:r.status===200?'Revoked on both PCs':'Credential removed here. Worker was unreachable; block access on its local dashboard.'});
+        }
+        if (u.pathname === '/api/fleet/invite') {
+          const {name,fresh}=await readBody(req);return sendJson(res,200,await enroll.invite(name,fresh===true));
+        }
+        if (u.pathname === '/api/fleet/decide') return sendJson(res,200,enroll.decide(await readBody(req)));
+        if (u.pathname === '/api/join') {
+          const b = await readBody(req);
+          return sendJson(res,200,await workerJoin(() => joinWorker(home,b.invite,b)));
+        }
+        if (u.pathname === '/api/join/status') return sendJson(res,200,await workerJoin(() => joinStatus(home)));
         if (u.pathname === '/api/lock') {
           const body = await readBody(req);
           const r = lockChange(home, body.key, !!body.locked);
@@ -95,23 +144,36 @@ async function handleApi(req, res, u, calib, home, activity) {
           const r = await wakeMachines(home, body.name);
           return sendJson(res, r.status, r.body);
         }
+        if (u.pathname === '/api/fleet/control') {
+          const { name, action } = await readBody(req);
+          const r = await machineAction(home, name, action);
+          activity.invalidate?.();
+          return sendJson(res, r.status, r.body);
+        }
         if (u.pathname === '/api/fleet/key') return sendJson(res, 200, makeKey(home));
+        if (u.pathname === '/api/worker/disable-wake') return sendJson(res,200,await setup.disableWake());
+        if (u.pathname === '/api/worker/check-wake') {
+          const h = await setup.check();
+          return sendJson(res,200,{output:h.windows?.adapters?.join(' ') || 'Adapter status unavailable. Check the network adapter and firmware locally.'});
+        }
         if (u.pathname.startsWith('/api/worker/')) {
           const r = await workerAction(home, u.pathname.slice('/api/worker/'.length));
+          activity.invalidate?.();
           return sendJson(res, r.status, r.body);
         }
         if (u.pathname === '/api/calibrate') {
           const body = await readBody(req);
-          const r = await calib.start({ mode: body.mode, minutes: body.minutes });
+          const r = await calib.start({ mode: body.mode, minutes: body.minutes, consent:body.consent });
           return sendJson(res, r.status, r.body);
         }
+        if (u.pathname === '/api/calibrate/undo') return sendJson(res,200,calib.undo());
         if (u.pathname === '/api/calibrate/abort') {
           await calib.abort();
           return sendJson(res, 200, { ok: true });
         }
-        if (u.pathname === '/api/server/start' || u.pathname === '/api/server/stop') {
-          const cmd = u.pathname.endsWith('/start') ? 'start' : 'stop';
-          const r = await runLc(home, cmd);
+        if (['/api/server/start','/api/server/stop','/api/server/restart'].includes(u.pathname)) {
+          const cmd = u.pathname.split('/').at(-1);
+          const r = await runLc(home, 'dashboard-server', [cmd]);
           return sendJson(res, 200, r);
         }
         break;

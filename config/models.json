@@ -1,7 +1,21 @@
 {
   "$comment": "Local model catalogue. minVramGB = comfortable full-GPU fit with useful context. url/sha256/sizeBytes verified 2026-11-24 (HEAD request: x-linked-etag = sha256, x-linked-size = bytes).",
+  "ornith-1.5-9b": {
+    "label": "Ornith 1.5 9B (Q4_K_M) - recommended",
+    "file": "Ornith-1.5-9B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/bartowski/Ornith-1.5-9B-GGUF/resolve/main/Ornith-1.5-9B-Q4_K_M.gguf",
+    "sizeBytes": 5910782848,
+    "sha256": "886e98b1d7f6e7d7f277a261d692f1a38edd08e24d28c5f9bcf689169ed4b266",
+    "sizeGB": 5.9,
+    "minVramGB": 8,
+    "thinking": true,
+    "server": {
+      "reasoningBudget": 3000
+    },
+    "description": "Recommended for everyday edits on an 8 GB or larger GPU."
+  },
   "qwen3.5-9b": {
-    "label": "Qwen3.5 9B (Q4_K_M) - default",
+    "label": "Qwen3.5 9B (Q4_K_M) - rollback",
     "file": "Qwen3.5-9B-Q4_K_M.gguf",
     "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
     "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
@@ -12,7 +26,8 @@
     "thinking": true,
     "server": {
       "reasoningBudget": 3000
-    }
+    },
+    "description": "Previous 9B model for rollback and comparison."
   },
   "qwen3.5-4b": {
     "label": "Qwen3.5 4B (Q4_K_M) - small GPUs",
@@ -26,10 +41,11 @@
     "thinking": true,
     "server": {
       "reasoningBudget": 2000
-    }
+    },
+    "description": "Smallest download for low-memory GPUs or CPU inference."
   },
   "qwen3.6-35b-a3b": {
-    "label": "Qwen3.6 35B-A3B MoE (UD-Q4_K_XL) - 24 GB+ GPUs",
+    "label": "Qwen3.6 35B-A3B MoE (UD-Q4_K_XL) - larger, slower",
     "file": "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
     "url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
     "sha256": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
@@ -40,6 +56,7 @@
     "thinking": true,
     "server": {
       "reasoningBudget": 3000
-    }
+    },
+    "description": "Larger mixture-of-experts model for 24 GB GPUs. Allow more time to load."
   }
 }

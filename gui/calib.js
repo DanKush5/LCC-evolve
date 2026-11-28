@@ -31,6 +31,10 @@
     const quickRadio = el('input', { type: 'radio', name: 'mode', value: 'quick', id: 'mode-quick', checked: mode === 'quick' });
     const sweepRadio = el('input', { type: 'radio', name: 'mode', value: 'sweep', id: 'mode-sweep', checked: mode === 'sweep' });
     const minutesInput = el('input', { type: 'number', id: 'calib-minutes', min: 5, max: 60, value: 20, disabled: mode === 'quick' });
+    const undo=el('button',{class:'button',hidden:true,onclick:async()=>{
+      try {await api('POST','/api/calibrate/undo');await reloadConfig();await poll();} catch(e){msgEl.textContent=e.message;}
+    }},'Undo calibration');
+    const charts=el('div',{class:'history-grid'});
     const startBtn = el('button', { class: 'button button-start', id: 'btn-start' }, 'Start');
     const stopBtn = el('button', { class: 'button button-stop', id: 'btn-stop', disabled: true }, 'Stop');
     const statusEl = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' }, 'Idle');
@@ -45,11 +49,13 @@
     sweepRadio.addEventListener('change', () => { mode = 'sweep'; minutesInput.disabled = false; });
 
     container.appendChild(el('h2', { class: 'heading' }, 'Calibration'));
+    const keys=Object.entries(ctx.getConfig().schema.keys).filter(([,v])=>v.tunable).map(([,v])=>v.label);
+    container.appendChild(el('details',{},el('summary',{},'Settings calibration can tune'),el('p',{},keys.join(', '))));
     container.appendChild(el('div', { class: 'radio' }, quickRadio, el('label', { for: 'mode-quick' }, 'Quick estimate (seconds, from hardware formulas)')));
-    container.appendChild(el('div', { class: 'radio' }, sweepRadio, el('label', { for: 'mode-sweep' }, 'Full sweep (10-20 min, tries real server settings)')));
+    container.appendChild(el('div', { class: 'radio' }, sweepRadio, el('label', { for: 'mode-sweep' }, 'Full sweep (20–40 min, measures real throughput under load)')));
     container.appendChild(el('div', {}, el('label', { for: 'calib-minutes' }, 'Minutes (sweep): '), minutesInput));
-    container.appendChild(el('div', {}, startBtn, ' ', stopBtn));
-    for (const n of [statusEl, bestEl, etaEl, msgEl, table, resultEl]) container.appendChild(n);
+    container.appendChild(el('div', {}, startBtn, ' ', stopBtn, ' ', undo));
+    for (const n of [statusEl, etaEl, msgEl, charts, table, resultEl]) container.appendChild(n);
 
     function setRunning(running) { startBtn.disabled = running; stopBtn.disabled = !running; quickRadio.disabled = sweepRadio.disabled = running; }
 
@@ -57,7 +63,7 @@
       const c = ev.candidate;
       tbody.appendChild(el('tr', { class: ev.best ? 'trial-best' : 'trial-row' },
         el('td', {}, ev.phase || ''), el('td', {}, ev.axis || ''),
-        el('td', {}, ev.trial !== undefined ? ev.trial + '/' + (ev.of ?? '?') : ''),
+        el('td', {}, ev.trial !== undefined ? (typeof ev.trial === 'object' ? tbody.children.length + 1 : ev.trial) + '/' + (ev.of ?? '?') : ''),
         el('td', {}, c && typeof c === 'object' ? JSON.stringify(c) : (c ?? '')),
         el('td', {}, typeof ev.score === 'number' ? ev.score.toFixed(4) : '')));
     }
@@ -65,11 +71,17 @@
     function showResult(res) {
       resultEl.textContent = '';
       if (!res) { resultEl.textContent = 'No results yet'; return; }
-      const ul = el('ul');
-      for (const [k, v] of Object.entries(res.values || {})) ul.appendChild(el('li', {}, k + ': ' + JSON.stringify(v)));
-      resultEl.appendChild(ul);
-      resultEl.appendChild(el('div', {}, 'Score: ' + res.score));
-      resultEl.appendChild(el('div', {}, 'Saved to your settings - restart the server to apply'));
+      resultEl.append(el('h3',{},res.mode==='quick'?'Hardware estimate':'Measured capacity'));
+      if(res.table?.length)resultEl.append(el('table',{class:'trial-table'},el('thead',{},el('tr',{},['Setting','Before','Calibrated'].map(t=>el('th',{},t)))),
+        el('tbody',{},res.table.map(r=>el('tr',{},el('td',{},r.key),el('td',{},String(r.old ?? '—')),el('td',{},String(r.new)))))));
+      if (res.throughputBySlots?.length) resultEl.append(el('table',{class:'trial-table'},
+        el('caption',{},'Aggregate generation throughput'),el('thead',{},el('tr',{},el('th',{},'Concurrent requests'),el('th',{},'Tokens per second'))),
+        el('tbody',{},res.throughputBySlots.map(r=>el('tr',{},el('td',{},r.level),el('td',{},r.score.toFixed(1)))))));
+      if(res.bench)resultEl.append(el('p',{},'Prefill '+Math.round(res.bench.promptTps)+' tok/s · generation '+Math.round(res.bench.genTps)+' tok/s'));
+      const headroom=res.estimates?.headroomMB ?? res.estimates?.vramSplit?.headroomMB;
+      if(Number.isFinite(headroom)) resultEl.append(el('p',{},'Estimated VRAM headroom · '+Math.round(headroom)+' MB'));
+      resultEl.append(el('p',{},'Restart the model server to apply the saved settings.'));
+
     }
 
     async function poll() {
@@ -86,18 +98,34 @@
       if (typeof r.next === 'number') next = r.next;
       if (r.best) bestEl.textContent = 'Best: ' + JSON.stringify(r.best);
       statusEl.textContent = r.state === 'unavailable' ? 'Calibration is not installed in this copy' : r.state;
+      undo.hidden=!r.canUndo || r.state==='running';
+      if(r.samples?.length) {
+        const end=Date.now(),pointData={start:Math.min(end-60000,r.samples[0].at),end,step:5000,points:r.samples};
+        charts.replaceChildren(...[['vramGiB','VRAM',' GiB'],['ramGiB','RAM',' GiB'],['cpuPct','CPU','%'],['tempC','GPU temperature',' °C']].map(s=>window.LCHistory.chart(el,pointData,...s)));
+      }
+      if (r.state === 'idle') showResult(r.result);
       if (r.state === 'running') { setRunning(true); timer = setTimeout(poll, 1500); return; }
       timer = null; setRunning(false);
       etaEl.textContent = '';
       if (r.state === 'unavailable') { startBtn.disabled = true; startBtn.title = 'Calibration is not installed in this copy'; }
       if (r.state === 'done') { showResult(r.result); msgEl.textContent = 'Calibration complete'; if (reloadConfig) reloadConfig().catch(() => {}); }
-      if (r.state === 'error') msgEl.textContent = r.error || 'Calibration failed';
+      if (['error','aborted'].includes(r.state)) msgEl.textContent = r.error || 'Calibration failed';
     }
 
     startBtn.addEventListener('click', async () => {
       const minutes = parseInt(minutesInput.value, 10) || 20;
       tbody.textContent = ''; next = 0; showResult(null); msgEl.textContent = '';
-      try { await api('POST', '/api/calibrate', { mode, minutes }); }
+      try {
+        if(mode==='sweep') {
+          if(!confirm('Run a high-load calibration for up to '+minutes+' minutes? This will use nearly all available GPU, RAM and CPU.'))return;
+          const server=await api('GET','/api/server');
+          if(server.up) {
+            if(!confirm('Stop the local model server and interrupt its requests before calibration?'))return;
+            const r=await api('POST','/api/server/stop');if(!r.ok)throw Error(r.output || 'Server stop failed');
+          }
+        }
+        await api('POST', '/api/calibrate', { mode, minutes, consent:mode==='sweep' });
+      }
       catch (e) {
         if (e.status === 503) { statusEl.textContent = 'Calibration is not installed in this copy'; startBtn.disabled = true; return; }
         if (e.status !== 409) { msgEl.textContent = e.message; return; }
@@ -141,6 +169,7 @@
       }
     }
     
+    if(Number.isFinite(hwData.ramMB)) rows.push(el('div',{},'RAM · '+(hwData.ramMB/1024).toFixed(1)+' GiB total, '+(hwData.freeRamMB/1024).toFixed(1)+' GiB available'));
     if (hwData.memory) {
       const mem = hwData.memory;
       rows.push(el('div', {}, `RAM: ${mem.totalGB} GB total, ${mem.freeGB} GB free`));

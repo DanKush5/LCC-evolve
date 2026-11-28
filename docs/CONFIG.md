@@ -23,7 +23,7 @@ Subsections:
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
 | profile | anthropic | anthropic, openai | The AI provider profile to use for code generation |
-| harness | claude-code | claude-code, codex | The code execution harness to use for running code |
+| harness | claude-code | claude-code, codex | The selected provider profile determines the harness |
 | agents.architect | null | string | The architect agent to use for planning and design |
 | agents.lead | null | string | The lead agent to use for coordinating work |
 | agents.checker | null | string | The checker agent to use for reviewing outputs |
@@ -33,7 +33,7 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
-| roles | {"coder":{"prompt":"prompts/coder.md","think":"auto","temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":24000},"fixer":{"prompt":"prompts/fixer.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":24000},"tester":{"prompt":"prompts/tester.md","think":"auto","temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":24000},"reviewer":{"prompt":"prompts/reviewer.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":8000},"scout":{"prompt":"prompts/scout.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":8000},"planner":{"prompt":"prompts/planner.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":20000},"memory":{"prompt":"prompts/memory.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":6000},"builder":{"prompt":"prompts/builder.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":6000},"analyst":{"prompt":"prompts/analyst.md","think":true,"temperature":0.5,"top_p":0.9,"top_k":20,"max_tokens":8000},"qa":{"prompt":"prompts/qa.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":8000},"vmtest":{"prompt":"prompts/vmtest.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":8000},"browsertest":{"prompt":"prompts/browsertest.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":8000},"hunter":{"prompt":"prompts/hunter.md","think":true,"temperature":0.7,"top_p":0.95,"top_k":40,"max_tokens":12000},"attacker":{"prompt":"prompts/attacker.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":40,"max_tokens":12000},"judge":{"prompt":"prompts/judge.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":12000},"citer":{"prompt":"prompts/citer.md","think":false,"temperature":0.2,"top_p":0.9,"top_k":20,"max_tokens":600},"reporter":{"prompt":"prompts/reporter.md","think":false,"temperature":0.3,"top_p":0.9,"top_k":20,"max_tokens":3000},"sectioner":{"prompt":"prompts/sectioner.md","think":false,"temperature":0.3,"top_p":0.9,"top_k":20,"max_tokens":4000}} | map | Per-role prompt file and sampling settings |
+| roles | {"coder":{"prompt":"prompts/coder.md","think":"auto","temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":24000},"fixer":{"prompt":"prompts/fixer.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":24000},"tester":{"prompt":"prompts/tester.md","think":"auto","temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":24000},"reviewer":{"prompt":"prompts/reviewer.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":8000},"scout":{"prompt":"prompts/scout.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":8000},"planner":{"prompt":"prompts/planner.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":20,"max_tokens":20000},"memory":{"prompt":"prompts/memory.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":6000},"builder":{"prompt":"prompts/builder.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":6000},"analyst":{"prompt":"prompts/analyst.md","think":true,"temperature":0.5,"top_p":0.9,"top_k":20,"max_tokens":8000},"qa":{"prompt":"prompts/qa.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":8000},"vmtest":{"prompt":"prompts/vmtest.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":8000},"browsertest":{"prompt":"prompts/browsertest.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":8000},"hunter":{"prompt":"prompts/hunter.md","think":true,"temperature":0.7,"top_p":0.95,"top_k":40,"max_tokens":12000},"attacker":{"prompt":"prompts/attacker.md","think":true,"temperature":0.6,"top_p":0.95,"top_k":40,"max_tokens":12000},"judge":{"prompt":"prompts/judge.md","think":true,"temperature":0.4,"top_p":0.9,"top_k":20,"max_tokens":12000},"citer":{"prompt":"prompts/citer.md","think":false,"temperature":0.2,"top_p":0.9,"top_k":20,"max_tokens":600},"reporter":{"prompt":"prompts/reporter.md","think":false,"temperature":0.3,"top_p":0.9,"top_k":20,"max_tokens":3000},"sectioner":{"prompt":"prompts/sectioner.md","think":false,"temperature":0.3,"top_p":0.9,"top_k":20,"max_tokens":4000}} | map | Sampling and prompts by role. Temperatures from 0.2 to 0.4 favor precise checks, and 0.5 to 0.7 allow more variety in drafts. Values above 1 can reduce accuracy |
 
 
 ## GPU & server
@@ -42,19 +42,19 @@ Subsections:
 |-----|---------|--------------|-------------|
 | server.exe | runtime/llama.cpp/llama-server.exe | path | Path to the llama-server executable |
 | server.backend | auto (fallback: cuda on NVIDIA, else cpu) | auto, cuda, cpu | The backend to use for serving the model. Formula: `cuda on NVIDIA, else cpu` |
-| server.model | qwen3.5-9b | string | The model to load for inference |
+| server.model | ornith-1.5-9b | string | The model to load for inference |
 | server.host | 127.0.0.1 | string | The host address for the server |
 | server.port | 8088 | integer | The port number for the server |
-| server.ctx | auto (fallback: 16384*parallel) | integer | The maximum context length in tokens. Formula: `16384*parallel` |
-| server.parallel | auto (fallback: 2 when never calibrated) | integer | The maximum number of parallel requests. Formula: `2 when never calibrated` |
-| server.threads | auto (fallback: max(1, min(cores, maxThreads or cores))) | integer | The number of CPU threads for inference. Formula: `max(1, min(cores, maxThreads or cores))` |
+| server.ctx | auto (fallback: 16384*parallel) | integer | Total model context in tokens. A larger context fits longer requests and consumes more KV-cache memory. Formula: `16384*parallel` |
+| server.parallel | auto (fallback: 2 when never calibrated) | integer | Concurrent model slots. More slots serve more requests and divide the available context among them. Formula: `2 when never calibrated` |
+| server.threads | auto (fallback: max(1, min(cores, maxThreads or cores))) | integer | CPU threads available to the model. Fewer leave capacity for other applications. Formula: `max(1, min(cores, maxThreads or cores))` |
 | server.ngl | 99 | integer | The number of layers to offload to GPU |
 | server.flashAttn | on | on, off, auto | Whether to use flash attention for faster inference |
-| server.batch | auto (fallback: 2048) | integer | The batch size for inference. Formula: `2048` |
-| server.ubatch | auto (fallback: 512) | integer | The unbatch size for inference. Formula: `512` |
+| server.batch | auto (fallback: 2048) | integer | Maximum logical tokens processed in a batch. Larger batches can improve prompt processing at the cost of memory. Formula: `2048` |
+| server.ubatch | auto (fallback: 512) | integer | Physical microbatch size in tokens. Lower it to reduce working memory during prompt processing. Formula: `512` |
 | server.kvUnified | true | boolean | Whether to use unified KV cache |
-| server.cacheTypeK | q8_0 | f16, q8_0, q4_0 | The cache type for K keys |
-| server.cacheTypeV | q8_0 | f16, q8_0, q4_0 | The cache type for V values |
+| server.cacheTypeK | q8_0 | f16, q8_0, q4_0 | KV cache precision. f16 retains the most detail, q8_0 uses about half the memory, and q4_0 trades precision for a smaller cache |
+| server.cacheTypeV | q8_0 | f16, q8_0, q4_0 | KV cache precision. f16 retains the most detail, q8_0 uses about half the memory, and q4_0 trades precision for a smaller cache |
 | server.cacheRamMB | auto (fallback: max(0, min(24576, floor(RAM_MB*0.25)))) | integer | The amount of RAM to use for KV cache in MB. Formula: `max(0, min(24576, floor(RAM_MB*0.25)))` |
 | server.reasoningBudget | -1 | integer | The reasoning budget in tokens |
 | server.prio | 2 | integer | The priority level for the server |
@@ -62,14 +62,15 @@ Subsections:
 | server.startTimeoutSec | 240 | integer | The timeout in seconds for starting the server |
 | server.env | {} | map | Environment variables passed to the server |
 | server.vision | false | boolean | Whether to enable vision processing |
+| server.cacheReuseTokens | 0 | integer | Minimum matching chunk in tokens to reuse by shifting the prompt cache. Zero disables shifting. Smaller chunks may help repeated prompts |
 
 
 ## Limits
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
-| limits.maxVramPct | 95 | integer | The maximum percentage of total GPU VRAM to use |
-| limits.maxVramMB | null | integer | The maximum amount of total GPU VRAM to use in MB |
+| limits.maxVramPct | 85 | integer | Share of GPU memory calibration may allocate. Lower it to leave room for games or rendering. The smaller of this budget and the MB limit wins |
+| limits.maxVramMB | null | integer | Absolute calibration budget in MB. Leave empty to use the percentage limit alone. When both limits are set, the smaller budget wins |
 | limits.maxRamPct | 50 | integer | The maximum percentage of total system RAM to use |
 | limits.reserveRamMB | 6144 | integer | The amount of total system RAM to reserve in MB for system stability |
 | limits.maxCpuPct | 85 | integer | The maximum percentage of total CPU capacity to use |
@@ -95,7 +96,7 @@ Subsections:
 | orchestration.parallelWaves | auto (fallback: 2) | integer | The number of parallel waves. Formula: `2` |
 | coordination.maxActiveTasks | auto (fallback: max(1, round(parallel*2/3))) | integer | The maximum number of active tasks. Formula: `max(1, round(parallel*2/3))` |
 | coordination.maxPerAgentWhenBusy | 4 | integer | The maximum tasks per agent when busy |
-| coordination.claimTtlMin | 120 | integer | The claim time-to-live in minutes |
+| coordination.claimTtlMin | 45 | integer | Minutes a file claim stays valid since the owning agent last reported activity. A shorter interval releases abandoned files sooner |
 | coordination.handShareWarn | 0.25 | number | The hand share fraction (0 to 1) above which a warning is shown |
 | coordination.handLinesAllowance | 15 | integer | The number of lines for hand allowance |
 | coordination.noTaskWarnMin | 5 | integer | The minimum time to warn about no task |
@@ -110,11 +111,11 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
-| loop | v4 | v5, v4, v3, v2 | The loop version to use (v5 lean, v4, v3, or v2) |
+| loop | v4 | v5, v4, v3, v2 | Choose how a local edit is written and reviewed. The default compares candidates with a judge |
 | loopV5.writerMaxTokens | 32000 | integer | Maximum tokens for the single v5 writer |
 | loopV5.writerExploreCalls | 30 | integer | How many repo reads the v5 writer may make |
 | loopV5.graceReads | 6 | integer | Tool calls in a closing answer that are served as reads instead of failing |
-| loopV5.temperature | 0.6 | number | Sampling temperature of the v5 writer |
+| loopV5.temperature | 0.6 | number | Randomness of word choice. Lower values give repeatable edits. Higher values produce more varied drafts |
 | loopV5.fixRounds | 1 | integer | Writer fix rounds after failing checks |
 | loopV5.maxChainTokens | 300000 | integer | Local token budget per v5 task |
 | loopV5.maxAttempts | 3 | integer | Repeated failures before a task stops |
@@ -131,7 +132,7 @@ Subsections:
 | loopV4.maxRounds | 2 | integer | The maximum number of rounds in the loop |
 | loopV4.judgePatchMaxLines | 40 | integer | The maximum number of lines for the judge patch |
 | loopV4.maxChainTokens | 400000 | integer | The maximum number of tokens in the chain |
-| loopV4.temperatures | [0.6,0.85,0.45] | list | A list of temperature values for sampling |
+| loopV4.temperatures | [0.6,0.85,0.45] | list | Sampling temperatures cycled across writer candidates. Each number controls variation for one candidate |
 | loopV4.writerMaxTokens | 32000 | integer | The maximum number of tokens for the writer |
 | loopV4.writerExploreCalls | 10 | integer | The number of exploration calls the writer can make |
 | loopV4.topUpCalls | 4 | integer | The number of top-up calls allowed |
@@ -144,12 +145,12 @@ Subsections:
 | check.slotsPerVm | 8 | integer | The number of parallel check slots per VM |
 | check.timeoutSec | 300 | integer | The timeout in seconds for checks |
 | check.maxRounds | 2 | integer | The maximum number of check rounds |
-| check.maxRuns | 6 | integer | The maximum number of check runs |
+| check.maxRuns | 6 | integer | Maximum test command executions in one check session. The checker ends the session when its execution budget is exhausted |
 | check.maxOutputChars | 6000 | integer | The maximum number of characters for check output |
 | check.maxFileMB | 3 | integer | The maximum file size in MB for checks |
 | check.selfTest | true | boolean | Whether to enable self-tests for checks |
 | check.selfTestRuns | 4 | integer | The number of self-test runs to perform |
-| check.maxRunsPerVm | 3 | integer | The maximum number of runs per VM |
+| check.maxRunsPerVm | 3 | integer | Maximum commands that can execute at the same time on one check VM. Other commands wait for a free execution slot |
 | check.idleStopMin | 5 | integer | The minimum idle time in minutes before stopping checks |
 | report | true | boolean | Whether to enable report generation |
 
@@ -236,6 +237,7 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
+| gui.autoOpen | true | boolean | lc start opens the dashboard in your browser once when it starts the model server (never in CI, tests or VMs). Same as --no-gui per run |
 | power.serviceHours | 08:00-23:00 | string | Daily hours in this PC's local time. The drain period closes admission before the end. Use HH:MM-HH:MM or leave empty for all day |
 | power.drainMinutes | 10 | integer | Minutes before the end of service hours to stop accepting new work and let admitted work finish |
 | power.dailyActiveMinutes | 0 | integer | Shared across concurrent LC work on this PC. New work waits after the budget is reached. Zero means unlimited |
@@ -262,6 +264,7 @@ Subsections:
 | downloads.llamaCppTag | b12198 | string | The tag to use for llama.cpp |
 | apiKeyFile | secrets/api-key.txt | path | The file path for the API key |
 | autoRepair | 1 | boolean | Whether to enable automatic repair |
+| gui.port | 47821 | integer | Fixed local port (127.0.0.1) so the dashboard is reused instead of started twice. 0 picks a free port each time |
 | improve.enabled | true | boolean | Whether to enable AI-powered improvements |
 | improve.autoApply | true | boolean | Whether improvements are auto-applied |
 | improve.minNewChats | 3 | integer | Minimum new chats before improvement |
@@ -280,7 +283,7 @@ Subsections:
 | improve.distill.minLessons | 5 | integer | Lessons+suggestions per category within the window that trigger distillation |
 | improve.distill.minTasks | 5 | integer | Minimum tasks in a category before its failure rate counts |
 | improve.distill.windowDays | 30 | integer | Days to look back for distillation analysis |
-| improve.distill.maxRunsPerDay | 1 | integer | Maximum distillation runs per day |
+| improve.distill.maxRunsPerDay | 1 | integer | Maximum automatic distillation runs per day. Further runs wait for the next daily budget |
 | improve.distill.tokenBudget | 60000 | integer | Estimated cloud tokens per distill run |
 | improve.distill.maxIterations | 3 | integer | Maximum iterations for distillation |
 | improve.distill.notLocalBelow | 0.25 | number | Held-out pass rate below which a category is marked notLocal |

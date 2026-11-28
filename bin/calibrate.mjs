@@ -1,5 +1,6 @@
 import { resolveConfig, readUser, writeUser, hwFingerprint, HOME, setKey, getKey } from './config.mjs';
 import { probeHardware, readGgufMeta, kvBytesPerToken } from './hwprobe.mjs';
+import { applyCalibration, stage, stageKey, saveStage, onBattery, exclusiveCalibration } from './calibration-state.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sweepCalibration } from './calsweep.mjs';
@@ -168,6 +169,7 @@ export function quickValues({ hw, meta, cfg }) {
       flashAttn,
       threads,
       cacheRamMB,
+      cacheReuseTokens: srv.cacheReuseTokens ?? 0,
       cacheTypeK: srv.cacheTypeK,
       cacheTypeV: srv.cacheTypeV,
       kvUnified: srv.kvUnified,
@@ -215,13 +217,19 @@ export function estimateVramMB(candidate, hw, meta) {
  * mode 'sweep-failed': sweep failed (kept as 'quick' for safety)
  * async function.
  */
-export async function runCalibration(opts = {}) {
+export function runCalibration(opts = {}) {
+  if (opts.dryRun) return calibrate(opts);
+  return exclusiveCalibration(opts.home || HOME,()=>calibrate(opts));
+}
+async function calibrate(opts) {
   let mode = opts.mode ?? 'quick';
   const home = opts.home || HOME;
   const hw = opts.hw ?? probeHardware({ home, refresh: true, exec: opts.exec, exeArgs: opts.exeArgs }); // fresh: free VRAM changes when servers stop
   const hwFp = hwFingerprint(hw);
 
   const cfg = resolveConfig({ home, hw });
+  if (cfg.fleet?.enabled && cfg.fleet.useLocal === false) return {error:'Calibrate the local model on each worker PC'};
+  if (mode === 'sweep' && onBattery()) return {error:'Connect AC power before running the full sweep'};
   const modelId = opts.modelId || cfg.server.modelId;
   if (!modelId) return { error: 'modelId required' };
 
@@ -262,20 +270,8 @@ export async function runCalibration(opts = {}) {
       notes: notesAll,
     };
 
-    if (!opts.dryRun) {
-      const user = readUser(home);
-      setKey(user, 'calibration', {
-        at: new Date().toISOString(),
-        mode,
-        model: modelId,
-        hw: hwFp,
-        score,
-        values: quick.values,
-        locked: cfg.locked || [],
-      });
-      writeUser(user, home);
-      writeCompactThresholdTokens(quick.values.server.ctx, quick.maxActiveTasks, cfg, home);
-    }
+    result.vramSplit = quick.vramSplit;
+    if (!opts.dryRun) applyCalibration(home,result);
 
     return result;
   }
@@ -291,13 +287,23 @@ export async function runCalibration(opts = {}) {
     return { error: preflight.message };
   }
 
+  const trialPort = opts.port ?? 8099;
+  if (trialPort !== cfg.server.port) {
+    try {
+      const response = await (opts.fetchFn || fetch)(`http://127.0.0.1:${trialPort}/health`,{signal:AbortSignal.timeout(1200)});
+      if (response) return {error:'Trial port '+trialPort+' is occupied. Choose another --port.'};
+    } catch {}
+  }
+
   // Quick values for baseline
   const quick = quickValues({ hw, meta, cfg });
   const startFlat = { ...quick.flat, 'coordination.maxActiveTasks': quick.maxActiveTasks };
 
   // Estimate closure for VRAM/RAM caps
   // Default caps from hardware when not given; undefined caps would reject every candidate.
-  const vramCapMB = opts.vramCapMB ?? (hw?.gpu?.vramMB ? hw.gpu.vramMB * (cfg.limits?.maxVramPct ?? 90) / 100 : Number.POSITIVE_INFINITY);
+  const vramCapMB = opts.vramCapMB ?? Math.min(cfg.limits?.maxVramMB ?? Infinity,
+    hw.gpu?.freeMB ? hw.gpu.freeMB * 0.94 : Infinity,
+    hw.gpu?.vramMB ? hw.gpu.vramMB * (cfg.locked.includes('limits.maxVramPct') || cfg.sources['limits.maxVramPct'] === 'user' ? cfg.limits.maxVramPct : 94) / 100 : Infinity);
   const ramCapMB = opts.ramCapMB ?? (hw?.ramMB ? hw.ramMB * (cfg.limits?.maxRamPct ?? 80) / 100 : Number.POSITIVE_INFINITY);
   const estimate = (flat) => {
     const est = estimateVramMB(flat, hw, meta);
@@ -306,9 +312,16 @@ export async function runCalibration(opts = {}) {
     return { vramMB: est, ramMB: Number.isFinite(cacheRam) ? cacheRam : 0, vramCapMB, ramCapMB };
   };
 
+  const budgetMs = Math.max(1, Math.round((opts.minutes ?? 20) * 60000));
+  if (!Number.isFinite(budgetMs) || budgetMs > 120 * 60000) return {error:'Sweep duration must be within 120 minutes'};
+  const signal = AbortSignal.any([AbortSignal.timeout(budgetMs), opts.signal].filter(Boolean));
+  const signature = stageKey(home,hwFp,cfg.server.model);
+  const prior = !opts.dryRun && stage(home,'progress');
+  if (!opts.dryRun) saveStage(home,'run-backup',{signature,user:readUser(home)});
   // Build runner and probe
   const runner = makeTrialRunner({
     cfg,
+    signal,
     port: opts.port,
     exeArgs: opts.exeArgs,
     apiKey: opts.apiKey,
@@ -319,6 +332,7 @@ export async function runCalibration(opts = {}) {
   });
   const probe = makeConcurrencyProbe({
     cfg,
+    signal,
     port: opts.port,
     exeArgs: opts.exeArgs,
     apiKey: opts.apiKey,
@@ -326,25 +340,28 @@ export async function runCalibration(opts = {}) {
     vramCapMB,
     ramCapMB,
     home,
-    signal: opts.signal,
   });
 
-  const budgetMs = (opts.minutes ?? 20) * 60000;
-  const signal = opts.signal || new AbortController().signal;
+
 
   const sweepResult = await sweepCalibration({
     start: startFlat,
     locked: cfg.locked || [],
-    limits: cfg.limits || {},
+    limits: { ...cfg.limits, cores: Math.min(hw.cpu?.cores || 1,cfg.limits.maxThreads || Infinity),
+      logical:Math.min(hw.cpu?.threads || 1,cfg.limits.maxThreads || Infinity,Math.max(1,Math.floor((hw.cpu?.threads || 1)*cfg.limits.maxCpuPct/100))) },
+    resume:prior?.signature===signature ? prior.progress : null,
+    onStage: opts.dryRun ? undefined : progress=>saveStage(home,'progress',{signature,progress}),
     estimate,
     runTrial: runner.runTrial,
-    // sweep expects { score }; makeProbe returns a bare number
     measureConcurrency: (flat, level) => probe(flat, level),
     budgetMs,
     signal,
     onProgress: opts.onProgress,
   });
 
+  if (opts.signal?.aborted) return {error:'Calibration stopped. Completed stages are available to resume.'};
+  if (!(sweepResult.bestScore > 0)) return {error:'No successful throughput measurement. Previous settings retained.'};
+  mode = sweepResult.mode;
   const sweepMode = sweepResult.mode;
   const bestFlat = sweepResult.best;
 
@@ -359,14 +376,15 @@ export async function runCalibration(opts = {}) {
     mode = 'quick';
   }
 
+  if (!cfg.locked.includes('limits.maxVramPct') && cfg.sources['limits.maxVramPct'] !== 'user' && hw.gpu?.vramMB)
+    setKey(values,'limits.maxVramPct',Math.max(1,Math.min(94,Math.floor(100*vramCapMB/hw.gpu.vramMB))));
   // Compute score
-  const score = values.server.parallel * values.server.ctx;
+  const score = sweepResult.bestScore;
 
   // Build table: old vs new with deltaPct
-  const oldFlat = flatten({ server: cfg.server, coordination: cfg.coordination || {}, power: cfg.power || {} });
   const table = [];
-  for (const [key, newVal] of Object.entries(bestFlat)) {
-    const oldVal = oldFlat[key];
+  for (const [key, newVal] of Object.entries(flatten(values))) {
+    const oldVal = getKey(cfg,key);
     if (oldVal === newVal) continue;
     const deltaPct = typeof oldVal === 'number' && oldVal !== 0 && typeof newVal === 'number'
       ? ((newVal - oldVal) / oldVal) * 100 : undefined;
@@ -396,19 +414,14 @@ export async function runCalibration(opts = {}) {
     notes: notesAll,
   };
 
-  if (!opts.dryRun && mode !== 'quick') {
-    const user = readUser(home);
-    setKey(user, 'calibration', {
-      at: new Date().toISOString(),
-      mode,
-      model: modelId,
-      hw: hwFp,
-      score,
-      values,
-      locked: cfg.locked || [],
-    });
-    writeUser(user, home);
-    writeCompactThresholdTokens(values.server.ctx, bestFlat['coordination.maxActiveTasks'] ?? quick.maxActiveTasks, cfg, home);
+  const winner = sweepResult.trials.findLast(t => t.ok && t.bench && t.score === score);
+  result.bench = winner?.bench || null;
+  result.estimates.ramMB = winner?.ramMB ?? quick.estimates.ramMB;
+  result.throughputBySlots = sweepResult.throughputBySlots;
+  result.estimates.headroomMB = hw.gpu?.freeMB == null ? null : Math.max(0,hw.gpu.freeMB-result.estimates.vramMB);
+  if (!opts.dryRun) {
+    applyCalibration(home,result);
+    if (!signal.aborted) saveStage(home,'progress',null);
   }
 
   return result;
@@ -419,8 +432,8 @@ export async function runCalibration(opts = {}) {
  * async function.
  */
 export async function main(argv) {
-  const args = argv.slice(2);
-  const opts = { mode: 'sweep', dryRun: false, json: false, minutes: 20, port: 8099 };
+  const args = argv;
+  const opts = { mode: 'quick', dryRun: false, json: false, minutes: 20, port: 8099 };
   let help = false;
   let signal = null;
 

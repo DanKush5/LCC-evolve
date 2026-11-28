@@ -13,6 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import https from 'node:https';
+import { machineKeyPath } from './fleet-identity.mjs';
 import http from 'node:http';
 import { DEFAULT_HOURS, localPolicy, savedSettings, serviceStatus, serviceWindow, withWork } from './availability.mjs';
 import dgram from 'node:dgram';
@@ -30,6 +32,15 @@ export const FLEET_DEFAULTS = {
   wake: { enabled: true, broadcast: '255.255.255.255', port: 9, minGapMin: 5, waitSec: 180, queuedSec: 60, quietHours: '' },
   jobs: { route: 'auto', timeoutSec: 1800, batchMB: 24, maxFileMB: 64, remoteMatch: '^(npm|npx|node|pnpm|yarn)\\s' },
 };
+export const workerWakeAllowed = (cfg,home) => (savedSettings(home).worker ?? cfg.worker)?.allowWake !== false;
+export const workerPowerAllowed = (cfg, home) => (savedSettings(home).worker ?? cfg.worker)?.allowPowerOff === true;
+const blockId = m => crypto.createHash('sha256').update(JSON.stringify([m.host, m.port || 8090, m.enrollmentId || ''])).digest('hex');
+export const rememberBlock = (home, m) => {
+  const dir = path.join(home, 'state', 'revoked-workers');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, blockId(m)), 'revoked');
+};
+export const revoked = (home, m) => !!home && fs.existsSync(path.join(home, 'state', 'revoked-workers', blockId(m)));
 export const DEFAULT_PORT = 8090;
 
 export function fleetOpts(cfg) {
@@ -37,7 +48,7 @@ export function fleetOpts(cfg) {
   // Long-running routers pick up machine availability edits from the GUI.
   const machines = cfg?.home && !process.env.LC_CFG ? savedSettings(cfg.home).fleet?.machines ?? f.machines : f.machines;
   return { ...FLEET_DEFAULTS, ...f, wake: { ...FLEET_DEFAULTS.wake, ...(f.wake || {}) }, jobs: { ...FLEET_DEFAULTS.jobs, ...(f.jobs || {}) },
-    local: { ...(f.local || {}) }, machines: Array.isArray(machines) ? machines.filter(m => m && m.name && m.host && m.enabled !== false) : [] };
+    local: { ...(f.local || {}) }, machines: Array.isArray(machines) ? machines.filter(m => m && m.name && m.host && m.enabled !== false && !revoked(cfg?.home, m)) : [] };
 }
 export const machineHours = (m, cfg) => m?.serviceHours ?? (cfg.power?.serviceHours != null ? DEFAULT_HOURS : '');
 export const enabled = cfg => !!cfg?.fleet?.enabled;
@@ -52,18 +63,23 @@ export function ensureKey(home, cfg) {
   fs.writeFileSync(kf, crypto.randomBytes(32).toString('hex'));
   return { file: kf, created: true };
 }
-export const machineUrl = m => `http://${m.host}:${m.port || DEFAULT_PORT}`;
+export function machineKey(home,cfg,m) {
+  if (!m.enrollmentId) return readKey(home,cfg);
+  try { return { token:fs.readFileSync(machineKeyPath(home,m.enrollmentId),'utf8').trim(), ca:m.cert }; }
+  catch { return null; }
+}
+export const machineUrl = m => `${m.enrollmentId ? 'https' : 'http'}://${m.host}:${m.port || DEFAULT_PORT}`;
 
 // Model backends: the local llama-server (useLocal) plus every machine whose `model` is not false.
 export function modelBackends(cfg, home) {
-  const o = fleetOpts(cfg), key = readKey(home, cfg), out = [];
+  const o = fleetOpts(cfg), out = [];
   if (o.useLocal) out.push({ name: 'local', local: true, url: cfg.baseUrl, key: cfg.apiKey,
     tasks: o.local.tasks ?? cfg.coordination?.maxActiveTasks ?? 8, ctx: o.local.ctx ?? cfg.server?.ctx ?? 0,
     availability: serviceStatus(home, localPolicy(cfg, home)), maxTaskCtx: o.local.maxTaskCtx, vision: o.local.vision ?? !!cfg.server?.vision, weight: o.local.weight ?? 1 });
   for (const m of o.machines) {
     if (m.model === false) continue;
     const mm = m.model || {};
-    out.push({ name: m.name, url: machineUrl(m), key, tasks: mm.tasks, ctx: mm.ctx, maxTaskCtx: mm.maxTaskCtx, vision: mm.vision, weight: mm.weight ?? 1, mac: m.mac, hours: machineHours(m, cfg), drainMinutes: m.drainMinutes, dailyActiveMinutes: m.dailyActiveMinutes });
+    out.push({ name: m.name, url: machineUrl(m), key: machineKey(home,cfg,m), tasks: mm.tasks, ctx: mm.ctx, maxTaskCtx: mm.maxTaskCtx, vision: mm.vision, weight: mm.weight ?? 1, mac: m.mac, hours: machineHours(m, cfg), drainMinutes: m.drainMinutes, dailyActiveMinutes: m.dailyActiveMinutes });
   }
   return out;
 }
@@ -83,6 +99,10 @@ function writeState(home, s) {
   } catch {}
 }
 function patchState(home, fn) { const s = readState(home); fn(s); writeState(home, s); return s; }
+export function rememberWakePolicy(home, name, allowed) {
+  if (typeof allowed !== 'boolean' || readState(home).m?.[name]?.allowWake === allowed) return;
+  patchState(home, s => {s.m[name] = {...s.m[name],allowWake:allowed};});
+}
 const flog = (home, msg) => { try { fs.mkdirSync(path.join(home, 'logs'), { recursive: true }); fs.appendFileSync(path.join(home, 'logs', 'fleet.log'), `${new Date().toISOString()} ${msg}\n`); } catch {} };
 
 // ---------- HTTP helpers ----------
@@ -90,8 +110,11 @@ export function request(url, { method = 'GET', key, body, timeoutMs = 10000, bac
   const u = new URL(url);
   const data = body === undefined ? null : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, signal, headers: {
-      ...(data ? { 'content-type': 'application/json', 'content-length': data.length } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}) } }, res => {
+    const transport = u.protocol === 'https:' ? https : http;
+    const token = typeof key === 'object' ? key?.token : key;
+    const tls = key?.ca ? {ca:key.ca, servername:'lc-fleet'} : {};
+    const req = transport.request({ ...tls, hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, signal, headers: {
+      ...(data ? { 'content-type': 'application/json', 'content-length': data.length } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}) } }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('end', () => {
@@ -117,25 +140,27 @@ async function probeOne(b, background) {
       return { up: r.status === 200, model: { up: r.status === 200, slots: b.tasks, ctx: b.ctx, vision: b.vision }, at: t };
     }
     const r = await request(b.url + '/status', { key: b.key, timeoutMs: 4000, background });
+    if (r.status === 403 && r.json?.revoked) return { up:false, revoked:true, err:'Access revoked locally', at:t };
     if (r.status === 401) return { up: false, err: 'worker rejected the fleet key (secrets/fleet-key.txt must be the same file on every PC)', at: t };
     if (r.status !== 200 || !r.json) return { up: false, err: `HTTP ${r.status}`, at: t };
     const j = r.json;
-    return { up: true, paused: j.paused || null, availability: j.availability || null, model: j.model || null, jobs: j.jobs || null, name: j.name, at: t };
+    return { up: true, allowWake:j.allowWake, calibrated:j.calibrated, throughput:j.throughput, paused: j.paused || null, availability: j.availability || null, model: j.model || null, jobs: j.jobs || null, name: j.name, at: t };
   } catch (e) { return { up: false, err: String(e?.code || e?.message || e).slice(0, 120), at: t }; }
 }
 // Probe every model backend and job machine (deduplicated by name) and store the result.
 export async function probe(cfg, home, { background = false } = {}) {
   const seen = new Map();
   for (const b of modelBackends(cfg, home)) seen.set(b.name, b);
-  const key = readKey(home, cfg);
-  for (const m of jobMachines(cfg)) if (!seen.has(m.name)) seen.set(m.name, { name: m.name, url: machineUrl(m), key });
+  for (const m of jobMachines(cfg)) if (!seen.has(m.name)) seen.set(m.name, { name: m.name, url: machineUrl(m), key:machineKey(home,cfg,m) });
   const res = await Promise.all([...seen.values()].map(async b => [b.name, await probeOne(b, background)]));
   return patchState(home, s => {
     s.at = Date.now();
     for (const [n, r] of res) {
+      if (r.revoked) { const m = cfg.fleet?.machines?.find(m=>m.name===n); if(m) rememberBlock(home,m); }
       const was = s.m[n]?.up;
       // Keep a sleeping worker's last reported reopening time until it answers again.
       if (!r.up && s.m[n]?.availability) r.availability = s.m[n].availability;
+      if(!r.up && s.m[n]?.allowWake === false) r.allowWake=false;
       s.m[n] = r;
       if (was !== undefined && was !== r.up) flog(home, `${n} is now ${r.up ? 'UP' : 'DOWN'}${r.err ? ` (${r.err})` : ''}`);
     }
@@ -334,10 +359,10 @@ export async function sendWake(mac, { broadcast = '255.255.255.255', port = 9 } 
 // unless manual. Returns the names a packet went to.
 export async function wakeAsleep(cfg, home, why, { names = null, manual = false, log = () => {} } = {}) {
   const o = fleetOpts(cfg);
-  if (!manual && (!o.wake.enabled || inQuietHours(o.wake.quietHours))) return [];
+  if (!o.wake.enabled || (!manual && inQuietHours(o.wake.quietHours))) return [];
   const s = readState(home), out = [];
   for (const m of o.machines) {
-    if (!m.mac || (names && !names.includes(m.name))) continue;
+    if (!m.mac || m.wake === false || s.m?.[m.name]?.allowWake === false || revoked(home, m) || (names && !names.includes(m.name))) continue;
     const report = s.m?.[m.name]?.availability;
     if (serviceWindow(machineHours(m, cfg), Date.now(), m.drainMinutes).phase !== 'open' || report?.retryAt > Date.now() ||
         (report && remoteHold(m, report) === 'Fleet daily budget reached')) {
@@ -428,7 +453,7 @@ export async function routeJob(cfg, home, command, { on = null, log = console.lo
     if (on || o.jobs.route === 'remote') throw new Error(`no job worker available (${describe(cfg, home, s)})`);
     return null;
   }
-  return { machine: m.name, url: machineUrl(m), key: readKey(home, cfg), dailyActiveMinutes: m.dailyActiveMinutes };
+  return { machine: m.name, url: machineUrl(m), key: machineKey(home, cfg, m), dailyActiveMinutes: m.dailyActiveMinutes };
 }
 // Sync, run, collect. Returns { code, out, machine, seconds, changed, sync, error? }.
 export async function runJob(cfg, home, target, { root, command, timeoutSec, pull = [], log = console.log } = {}) {

@@ -39,13 +39,14 @@ test('case 2: AbortController aborted on 3rd call -> mode sweep-partial, trials 
   assert.ok(result.trials.length <= 4, `expected <= 4 trials, got ${result.trials.length}`)
 })
 
-test('case 3: constant score 50 (never improves) -> non-skipped trials <= 1 + 8*2', async () => {
+test('case 3: constant score 50 (never improves) -> each axis stops after two non-improvements', async () => {
   const result = await sweepCalibration({
     ...base,
     runTrial: () => ({ score: 50, ok: true, reason: 'ok' })
   })
-  const nonSkipped = result.trials.filter(t => t.ok === true).length
-  assert.ok(nonSkipped <= 1 + 8 * 2, `non-skipped trials must be <= ${1 + 8 * 2}, got ${nonSkipped}`)
+  for (const axis of new Set(result.trials.map(t=>t.axis))) {
+    assert.ok(result.trials.filter(t=>t.axis===axis).length<=2, axis+' should stop after two trials');
+  }
 })
 
 test('case 4: measureConcurrency score min(level,6)*10 -> maxActiveTasks === 6', async () => {

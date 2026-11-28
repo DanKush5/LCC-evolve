@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const META = new Set(['profile', 'locked', 'calibration', '$schema', '$comment']);
+const META = new Set(['setupDone', 'profile', 'locked', 'calibration', '$schema', '$comment']);
 // keys whose object value is a free-form map (merged/replaced as a whole leaf for sources/validation)
 const MAP_KEYS = new Set(['server.env', 'agents', 'roles']);
 
@@ -83,7 +83,7 @@ export function readCatalog(home = HOME) { const c = readJson(paths(home).catalo
 export function cachedHardware(home = HOME) { return readJson(paths(home).hwCache, null); }
 export function hwFingerprint(hw) {
   if (!hw) return null;
-  return { gpu: hw.gpu?.name ?? 'none', vramMB: hw.gpu?.vramMB ?? 0, ramMB: Math.round((hw.ramMB ?? 0) / 1024) * 1024, cores: hw.cpu?.cores ?? 0 };
+  return { driver:hw.gpu?.driver || null, gpu: hw.gpu?.name ?? 'none', vramMB: hw.gpu?.vramMB ?? 0, ramMB: Math.round((hw.ramMB ?? 0) / 1024) * 1024, cores: hw.cpu?.cores ?? 0 };
 }
 
 export function calibrationStatus(user, modelId, hw) {
@@ -91,8 +91,8 @@ export function calibrationStatus(user, modelId, hw) {
   if (!c?.values) return 'none';
   if (c.model && c.model !== modelId) return 'stale';
   const a = hwFingerprint(hw), b = c.hw;
-  if (a && b && (a.gpu !== b.gpu || a.vramMB !== b.vramMB || a.ramMB !== b.ramMB || a.cores !== b.cores)) return 'stale';
-  return c.mode === 'sweep' ? 'sweep' : 'quick';
+  if (a && b && (a.gpu !== b.gpu || a.vramMB !== b.vramMB || a.ramMB !== b.ramMB || a.cores !== b.cores || (b.driver && a.driver !== b.driver))) return 'stale';
+  return ['sweep','sweep-partial'].includes(c.mode) ? c.mode : 'quick';
 }
 
 /**
@@ -129,6 +129,7 @@ export function resolveConfig(opts = {}) {
   if (!profile) cfg.warnings = [`profile "${profileName}" not found in config/profiles`];
   cfg.home = home;
   cfg.locked = [...new Set(Array.isArray(user.locked) ? user.locked : [])];
+  cfg.calibrationReport = user.calibration?.report;
   cfg.calibrationStatus = calibrationStatus(user, modelId, hw);
   resolveAuto(cfg, sources, hw);
   resolveServer(cfg, home, modelId, entry);
@@ -195,6 +196,7 @@ export function buildServerArgs(s) {
   const a = ['-ngl', String(s.ngl), '-fa', String(s.flashAttn), '--prio', String(s.prio), '-b', String(s.batch), '-ub', String(s.ubatch)];
   if (s.kvUnified) a.push('--kv-unified');
   a.push('--cache-type-k', s.cacheTypeK, '--cache-type-v', s.cacheTypeV, '--cache-ram', String(s.cacheRamMB));
+  if (s.cacheReuseTokens > 0) a.push('--cache-reuse', String(s.cacheReuseTokens));
   if (Number(s.reasoningBudget) >= 0) a.push('--reasoning-budget', String(s.reasoningBudget));
   for (const x of s.rawExtraArgs ?? s.extraArgs ?? []) a.push(String(x));
   if (!a.includes('--cors-origins')) a.push('--cors-origins', `http://${s.host}:${s.port}`);

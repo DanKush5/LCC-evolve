@@ -1,7 +1,7 @@
 // calsweep.mjs - Coordinate-descent calibration engine
 const TUNABLE_ORDER = [
   'server.parallel', 'server.ctx', 'server.ubatch', 'server.cacheTypeK',
-  'server.cacheTypeV', 'server.kvUnified', 'server.flashAttn', 'server.threads'
+  'server.cacheTypeV', 'server.kvUnified', 'server.flashAttn', 'server.threads', 'server.batch', 'server.cacheRamMB', 'server.ngl', 'server.cacheReuseTokens'
 ]
 const CONCURRENT_LEVELS = [2, 4, 6, 8, 10, 12, 16]
 
@@ -29,21 +29,28 @@ export async function sweepCalibration(opts) {
   let mode = 'sweep-failed'
   let startScore = 0
   let partial = false
+  let generationFloor = 0
 
   if (Object.keys(startFlat).length > 0) {
     const result = await runTrial(startFlat)
+    if (result.ok && result.bench?.genTps > 0) generationFloor = result.bench.genTps / Math.max(1,result.bench.concurrency || 1) * 0.8
     startScore = result.score
     bestScore = startScore
     bestFlat = { ...startFlat }
-    trials.push({ axis: 'baseline', candidate: startFlat, score: startScore, ok: result.ok, reason: result.reason || 'ok' })
+    trials.push({ axis: 'baseline', candidate: startFlat, score: startScore, bench:result.bench, ramMB:result.ramMB, vramMB:result.vramMB, ok: result.ok, reason: result.reason || 'ok' })
   } else {
     trials.push({ axis: 'baseline', candidate: {}, score: 0, ok: false, reason: 'empty' })
   }
 
+  if (opts.resume?.bestScore > 0) {
+    bestFlat = opts.resume.bestFlat
+    bestScore = opts.resume.bestScore
+    trials.push(...opts.resume.trials)
+  }
   const endTime = now() + budgetMs
   const skipped = []
 
-  for (let ai = 0; ai < tunables.length; ai++) {
+  for (let ai = opts.resume?.nextAxis || 0; ai < tunables.length; ai++) {
     const axis = tunables[ai]
     if (signal?.aborted) {
       partial = true
@@ -58,7 +65,8 @@ export async function sweepCalibration(opts) {
     const validCandidates = candidates.filter(c => {
       const flat = { ...bestFlat, [axis]: c.val }
       const { vramMB, ramMB, vramCapMB, ramCapMB } = estimate(flat)
-      const ok = vramMB <= vramCapMB && ramMB <= ramCapMB
+      const contextFits = flat['server.ctx'] / Math.max(1,flat['server.parallel']) >= Math.min(8192,startFlat['server.ctx']/Math.max(1,startFlat['server.parallel']))
+      const ok = contextFits && vramMB <= vramCapMB && ramMB <= ramCapMB
       if (!ok) skipped.push({ axis, candidate: { ...bestFlat, [axis]: c.val }, reason: 'over-cap' })
       return ok
     })
@@ -88,7 +96,7 @@ export async function sweepCalibration(opts) {
       }
 
       const candidateFlat = { ...bestFlat, [axis]: val }
-      if (axis === 'server.ubatch') {
+      if (axis === 'server.ubatch' && !lockedSet.has('server.batch')) {
         candidateFlat['server.batch'] = Math.max(candidateFlat['server.batch'] ?? 1, val)
       }
 
@@ -118,7 +126,8 @@ export async function sweepCalibration(opts) {
           msg: `${trial.score >= bestScore ? 'improvement' : 'no change'}`
         })
 
-        if (trial.score > bestScore * 1.02) {
+        const speedFits = !trial.bench || trial.bench.genTps / Math.max(1,trial.bench.concurrency || 1) >= generationFloor
+        if (trial.ok && speedFits && trial.score > bestScore * 1.02) {
           bestScore = trial.score
           bestFlat = { ...candidateFlat }
           consecutiveNonImproving = 0
@@ -127,6 +136,7 @@ export async function sweepCalibration(opts) {
         }
 
         trials.push(trial)
+        if (!trial.ok) break
       } catch (e) {
         const trial = {
           axis,
@@ -144,17 +154,19 @@ export async function sweepCalibration(opts) {
       }
     }
 
+    if (!signal?.aborted && now() < endTime) opts.onStage?.({nextAxis:ai+1,bestFlat,bestScore,trials})
   }
 
+  const throughputBySlots = []
   if (measureConcurrency && !signal?.aborted && !lockedSet.has('coordination.maxActiveTasks')) {
     const parallelVal = bestFlat['server.parallel'] ?? 8
-    const scores = []
+    const scores = throughputBySlots
 
     for (const level of CONCURRENT_LEVELS) {
-      if (level > parallelVal) break
+      if (level > parallelVal || now() >= endTime || signal?.aborted) break
       try {
         const { score } = await measureConcurrency(bestFlat, level)
-        scores.push({ level, score })
+        if (Number.isFinite(score) && score > 0) scores.push({ level, score })
       } catch {
         // Ignore
       }
@@ -178,6 +190,7 @@ export async function sweepCalibration(opts) {
   return {
     best: bestFlat,
     bestScore,
+    throughputBySlots,
     startScore,
     trials,
     skipped,
@@ -226,8 +239,20 @@ function generateCandidates(axis, currentValue, lockedSet, bestFlat, limits) {
         if (v !== current) candidates.push({ val: v })
       }
       break
+    case 'batch':
+      for (const v of [1024,2048,4096,8192]) if (v >= bestFlat['server.ubatch'] && v !== current) candidates.push({val:v})
+      break
+    case 'ngl':
+      for (const v of [16,32,64,99]) if (current > 0 && v !== current) candidates.push({val:v})
+      break
+    case 'cacheReuseTokens':
+      for (const v of [0,128,256]) if (v !== current) candidates.push({val:v})
+      break
+    case 'cacheRamMB':
+      for (const v of [0, current/2, current*1.25].map(Math.floor)) if (Number.isFinite(v) && v !== current) candidates.push({val:v})
+      break
     case 'flashAttn':
-      for (const v of [true, false]) {
+      for (const v of ['on', 'off']) {
         if (v !== current) candidates.push({ val: v })
       }
       break
@@ -236,7 +261,7 @@ function generateCandidates(axis, currentValue, lockedSet, bestFlat, limits) {
       const logical = limits?.logical
       for (const v of [cores - 1, cores, logical]) {
         const val = Math.max(1, v)
-        if (val !== current && !Number.isFinite(val)) continue
+        if (val === current || !Number.isFinite(val) || val > logical) continue
         candidates.push({ val })
       }
       break

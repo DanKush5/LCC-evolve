@@ -8,7 +8,7 @@
     return el('div', { class: 'activity-metric' }, el('dt', {}, label), el('dd', {}, value),
       detail && el('dd', { class: 'activity-detail' }, detail));
   }
-  function draw(el, data) {
+  function draw(el, data, panels, control) {
     const metrics = (...items) => el('dl', { class: 'activity-grid' }, ...items);
     const section = (title, ...items) => el('section', { class: 'activity-section' }, el('h3', {}, title), ...items);
     const sensor = (label, key, unit, samples = data) => {
@@ -32,16 +32,38 @@
       metrics(metric(el, 'Coordinator slots occupied', fmt(data.running) + ' / ' + fmt(data.capacity)),
         metric(el, 'Tasks queued', fmt(data.queued)),
         data.worker && metric(el, 'This PC as fleet worker', data.worker.running ? data.worker.inflight + ' model · ' + data.worker.jobs + ' CPU' : 'Stopped'),
-        metric(el, 'Recent decode speed', fmt(data.generation.tps, ' tok/s'), 'Last logged evaluations · log updated ' + when(data.generation.logAt))),
+        !data.remoteOnly && metric(el, 'Recent decode speed', fmt(data.generation.tps, ' tok/s'), 'Last logged evaluations · log updated ' + when(data.generation.logAt))),
       section('Host resources', el('p', { class: 'activity-muted' }, 'Five-minute averages · sampled every 5 seconds since ' + when(data.sampledSince)),
         metrics(sensor('CPU utilization', 'cpuPct', '%'), sensor('RAM used', 'ramGiB', ' GiB'),
           sensor('Busiest GPU utilization', 'gpuPct', '%'), sensor('Total VRAM used', 'vramGiB', ' GiB'))),
-      data.machines?.length > 0 && section('Fleet resources', ...data.machines.map(m =>
-        el('div', {}, el('h4', {}, m.name), m.samples ? [
-          el('small', {}, 'Five-second samples · reported ' + when(m.samples.at)),
-          metrics(sensor('CPU', 'cpuPct', '%', m.samples), sensor('RAM', 'ramGiB', ' GiB', m.samples),
-            sensor('Busiest GPU', 'gpuPct', '%', m.samples), sensor('Total VRAM', 'vramGiB', ' GiB', m.samples)),
-        ] : el('p', {}, m.status)))),
+      panels('local', false, !data.remoteOnly),
+      data.historyError && el('p', {role:'alert'}, 'History logging failed · ' + data.historyError),
+      data.worker && section('Worker access on this PC',
+        el('p', {}, data.worker.awaitingEnrollment ? 'Waiting for a new signed invitation' : data.worker.blocked ? 'Fleet access blocked' : data.worker.paused?.reason || 'Fleet access allowed'),
+        data.worker.blocked ? [
+          !data.worker.awaitingEnrollment && control('Allow new enrollment', '/api/worker/allow-join'),
+          el('p', {}, 'To prevent hardware wake, disable Wake on LAN in firmware and on each network adapter. In administrator PowerShell, run'),
+          el('code', {}, ".\\setup\\lc-admin-setup.ps1 -HardwareWake Disable"),
+          data.worker.canDisableAdapterWake && control('Disable adapter wake as administrator', '/api/worker/disable-wake', {}, 'Disable magic-packet and pattern wake on all physical adapters? Windows may briefly reconnect the network.'),
+          control('Check adapter wake settings', '/api/worker/check-wake')
+        ] : [
+          data.worker.paused ? control('Resume sharing', '/api/worker/resume') : control('Off for the day', '/api/worker/off-day', {}, 'Stop the model and pause new work until explicitly resumed?'),
+          control('Block fleet access', '/api/worker/block', {disableAdapters:data.worker.canDisableAdapterWake}, data.worker.canDisableAdapterWake
+            ? 'Block this fleet and ask Windows to disable wake on all physical network adapters? A new local enrollment will be required.'
+            : 'Disconnect this worker and require a new local enrollment?')
+        ]),
+      data.machines?.length > 0 && section('Fleet workers', ...data.machines.map(m =>
+        el('article', {class:'worker-card'}, el('h4', {}, m.name),
+          el('p', {}, m.samples ? (m.samples.paused ? 'Paused' : 'Online') +
+            (typeof m.samples.serverUp === 'boolean' ? ' · server ' + (m.samples.serverUp ? 'running' : 'stopped') : '') +
+            ' · ' + fmt(m.samples.slots) + ' / ' + fmt(m.samples.capacity) + ' slots' : m.status),
+          el('div', {class:'worker-actions'},
+            m.samples?.model && control(m.samples.serverUp ? 'Stop server' : 'Start server', '/api/fleet/control',
+              {name:m.name, action:m.samples.serverUp ? 'stop' : 'start'}, m.samples.serverUp && 'Stop the model and pause new work on ' + m.name + '?'),
+            m.samples?.model === false && m.samples.paused === 'day' && control('Resume sharing', '/api/fleet/control', {name:m.name,action:'resume'}),
+            !m.samples && m.canWake && control('Wake PC', '/api/fleet/control', {name:m.name,action:'wake'}),
+            m.samples?.canPowerOff && control('Shut down PC', '/api/fleet/control', {name:m.name,action:'power-off'}, 'Shut down ' + m.name + '?')),
+          panels(m.name, true, data.machines.length <= 3)))),
       section('Worker queue', rows.length ? el('div', { class: 'activity-table' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Lead', 'Project', 'Task', 'State', 'Since'].map(t => el('th', { scope: 'col' }, t)))),
         el('tbody', {}, rows))) : el('p', {}, 'No workers are running or queued.'),
@@ -59,10 +81,35 @@
     ].filter(Boolean);
   }
   function mount(container, { api, el, updateServer }) {
-    let live = true, busy = false, timer, last;
+    let live = true, busy = false, timer, last, largeFleet;
     const status = el('p', { role: 'status' }, 'Reading activity…');
     const body = el('div', { class: 'activity-panel' });
-    container.append(status, body);
+    const message = el('p', { role:'status', class:'action-message' });
+    container.append(message, status, body);
+    const histories = new Map();
+    function panels(name, remote, open) {
+      if (!histories.has(name)) histories.set(name, window.LCHistory.panel(el, api, name, remote, open));
+      const panel = histories.get(name); panel.refresh(false);
+      return panel.node;
+    }
+    function control(label, route, payload, question) {
+      const btn = el('button', {class:'button', onclick: async () => {
+        if (question && !window.confirm(question)) return;
+        btn.disabled = true;
+        message.textContent = label + '…';
+        try {
+          const r = await api('POST', route, payload);
+          message.textContent = r.sent ? (r.sent.length ? 'Wake packet sent to ' + r.sent.join(', ') : 'Wake skipped by fleet policy') : r.output || 'Done';
+          if (route === '/api/worker/block' && payload.disableAdapters) {
+            try { message.textContent += ' ' + (await api('POST','/api/worker/disable-wake',{})).output; }
+            catch (e) { message.textContent += ' Adapter wake still needs attention. ' + e.message; }
+          }
+          last = null; await refresh();
+        } catch (e) { message.textContent = e.message; }
+        finally { btn.disabled = false; }
+      }}, label);
+      return btn;
+    }
     async function refresh() {
       clearTimeout(timer);
       if (!live || document.hidden || busy) return;
@@ -71,7 +118,12 @@
         const data = await api('GET', '/api/activity');
         if (!live || document.hidden) return;
         if (typeof data.serverUp === 'boolean') updateServer?.(data.serverUp);
-        if (data.at !== last) body.replaceChildren(...draw(el, data));
+        const large = (data.machines?.length || 0) > 3;
+        if (large !== largeFleet) {
+          for (const [name, panel] of histories) if (name !== 'local') panel.node.open = !large;
+          largeFleet = large;
+        }
+        if (data.at !== last) body.replaceChildren(...draw(el, data, panels, control));
         last = data.at;
         status.textContent = '';
         status.hidden = true;

@@ -37,6 +37,7 @@ function Step-Install {
       $env:Path = "$bin;$env:Path"
     }
   }
+  if ($script:InstallRole -eq 'worker') { return }
   # d. skills
   Invoke-Action -Desc 'lc setup skills (render skills for the chosen harness)' -Action {
     $r = Invoke-LcNode @('setup', 'skills')
@@ -51,6 +52,7 @@ function Step-Permissions {
 }
 
 function Step-Finish {
+  if (-not $script:InstallRole) {
   Invoke-Action -Desc 'lc calibrate --quick (estimate server settings from your hardware)' -Action {
     $r = Invoke-LcNode @('calibrate', '--quick')
     if ($r.ExitCode -ne 0) { Write-Warn2 'calibration is not available yet (run: lc calibrate --quick later)' }
@@ -58,6 +60,7 @@ function Step-Finish {
   }
   Write-Info 'next: lc start        (open a NEW terminal so PATH is updated)'
   Write-Info 'for the best speed run the full calibration (10-20 min): lc calibrate, or in the GUI: lc gui'
+  }
   if (-not $script:Unattended) {
     Invoke-Action -Desc 'open the settings GUI (lc gui)' -Action {
       $n = Find-Node

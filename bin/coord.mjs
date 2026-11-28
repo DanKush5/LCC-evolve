@@ -376,13 +376,16 @@ export async function updateBoard(root, home, opts, fn) {
   fs.mkdirSync(path.dirname(p.json), { recursive: true });
   return withLock(p.lock, () => {
     const board = readJson(p.json, { claims: [], events: [] });
+    const entries = queueState(home, opts.maxAgeMs).entries;
+    const activeOwners = new Set(entries.filter(e=>e.root && path.resolve(e.root)===path.resolve(root)).map(e=>e.agent));
+    for (const c of board.claims) if (activeOwners.has(c.agent)) c.lastSeen=now();
     const { keep, expired } = liveClaims(board, opts.claimTtlMin);
     board.claims = keep;
     for (const c of expired) board.events.push({ t: now(), text: `claim expired (no activity ${opts.claimTtlMin} min): ${c.agent} ${claimText(c)}` });
     const out = fn(board);
     board.events = board.events.slice(-40);
     writeJson(p.json, board);
-    fs.writeFileSync(p.md, renderBoard(root, board, queueState(home, opts.maxAgeMs).entries, opts, home));
+    fs.writeFileSync(p.md, renderBoard(root, board, entries, opts, home));
     return out;
   });
 }
