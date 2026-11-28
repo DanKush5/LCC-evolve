@@ -1,0 +1,118 @@
+{
+ "bin/coord.mjs": [
+  {
+   "old": "import path from 'node:path';\n",
+   "new": "import path from 'node:path';\nimport * as vmpool from './vmpool.mjs';\n"
+  },
+  {
+   "old": "export function grantable(entries, cap, share, adm) {",
+   "new": "// pool = { vms: [{ name, key }] } ready pool VMs: a ticket with `pool: true` (browser card, `vm: pool`) is granted only when an idle\n// ready pool VM with its key exists; the VM is returned in out.assign[id] (the caller stamps it on the ticket as `vm`).\nexport function grantable(entries, cap, share, adm, pool) {"
+  },
+  {
+   "old": "  const out = [];\n  // Browser scheduling",
+   "new": "  const out = []; Object.defineProperty(out, 'assign', { value: {}, enumerable: false }); // id -> lent pool VM (non-enumerable: deepEqual on the id list still works)\n  // Browser scheduling"
+  },
+  {
+   "old": "      if (e.vm && vmBusy.has(e.vm)) continue;\n    }",
+   "new": "      if (e.vm && vmBusy.has(e.vm)) continue;\n      if (e.pool) {\n        const v = (pool?.vms || []).find(x => !vmBusy.has(x.name) && (!e.poolKey || x.key === e.poolKey));\n        if (!v) continue; // no idle prepared pool VM: wait (vmpool.tick opens one when the ticket has waited long enough)\n        out.assign[e.id] = v.name;\n      }\n    }"
+  },
+  {
+   "old": "    if (isBr(e)) { brRunning++; if (e.vm) vmBusy.add(e.vm); }",
+   "new": "    if (isBr(e)) { brRunning++; if (e.vm) vmBusy.add(e.vm); else if (out.assign[e.id]) vmBusy.add(out.assign[e.id]); }"
+  },
+  {
+   "old": "      if (!hold && grantable(q.entries, opts.cap, opts.share, opts.admit).includes(id)) {\n        const e = q.entries.find(x => x.id === id);\n        e.state = 'running'; e.started = now();",
+   "new": "      const gr = hold ? [] : grantable(q.entries, opts.cap, opts.share, opts.admit, opts.pool ? opts.pool() : undefined);\n      if (!hold && gr.includes(id)) {\n        const e = q.entries.find(x => x.id === id);\n        e.state = 'running'; e.started = now();\n        if (gr.assign?.[id]) e.vm = gr.assign[id];"
+  },
+  {
+   "old": "    if (!told && onWait) { onWait(r); told = true; }\n    await sleep(1000);",
+   "new": "    if (!told && onWait) { onWait(r); told = true; }\n    if (opts.onPoll) { try { opts.onPoll(r); } catch {} } // e.g. vmpool.tick for waiting pool tickets (not awaited by the hook)\n    await sleep(1000);"
+  },
+  {
+   "old": "export function queueState(home, maxAgeMs)",
+   "new": "// The ticket of a running task (the scheduler may have stamped a lent pool VM on it as `vm`).\nexport function slotEntry(home, id) { return readQueue(slotPaths(home).file).entries.find(e => e.id === id) || null; }\nexport function queueState(home, maxAgeMs)"
+  },
+  {
+   "old": "  const newWait = running.length < opts.cap && !queued.length ? 0 : est.waitSec;\n  const hold = readDrain(home);\n",
+   "new": "  const newWait = running.length < opts.cap && !queued.length ? 0 : est.waitSec;\n  const hold = readDrain(home);\n  const pst = vmpool.readState(home), kvFull = !!(opts.admit && running.length && kvUsed(q.entries, opts.admit.reserve) + opts.admit.reserve > opts.admit.budget);\n  const waitTxt = queued.length ? vmpool.waitReasons(q.entries, pst, { kvFull, slotsFull: running.length >= opts.cap }) : '';\n  const poolTxt = Object.keys(pst.vms).length || queued.some(e => e.pool) ? vmpool.poolLine(pst) : '';\n"
+  },
+  {
+   "old": "per agent while others wait",
+   "new": "per agent while others wait${waitTxt ? ' | ' + waitTxt : ''}${poolTxt ? ' | ' + poolTxt : ''}"
+  }
+ ],
+ "bin/lc.mjs": [
+  {
+   "old": "import * as vmb from '../vm/broker-client.mjs';\n",
+   "new": "import * as vmb from '../vm/broker-client.mjs';\nimport * as vmpool from './vmpool.mjs';\n"
+  },
+  {
+   "old": "// allow globs -> claim paths: `test/**` and `src/*.ts` claim their folder",
+   "new": "// ---------- adaptive VM pool (bin/vmpool.mjs): browser cards say \"vm: pool\" ----------\nconst isPoolReq = meta => String(meta?.vm || '').toLowerCase() === 'pool';\nfunction poolDeps(cfg) {\n  const o = () => coordOpts(cfg);\n  return { withLock: coord.withLock, cfg, broker: { status: () => vmb.status(), op: x => vmb.op(x, 1200e3) },\n    entries: () => coord.queueState(HOME, o().maxAgeMs).entries,\n    llmFree: () => o().cap - coord.queueState(HOME, o().maxAgeMs).entries.filter(e => e.state === 'running').length,\n    waitReady: n => vmReady(n),\n    // create -> browser-prep for the waiting ticket's repo (a child lc process: prep takes minutes and must not block this one)\n    prep: (name, key, ticket) => new Promise(resolve => {\n      if (!ticket?.root) return resolve({ ok: false, err: 'no repo known for the waiting ticket' });\n      const l = vmm.readLeases(HOME); l[name] = { agent: 'pool', since: new Date().toISOString() }; vmm.writeLeases(HOME, l);\n      const c = spawn(process.execPath, [fileURLToPath(import.meta.url), 'vm', 'browser-prep', name.replace(/^lc-/, ''), '--repo', ticket.root], { windowsHide: true, env: { ...process.env, LC_AGENT: 'pool' } });\n      let out = ''; c.stdout.on('data', d => { out = (out + d).slice(-600); }); c.stderr.on('data', d => { out = (out + d).slice(-600); });\n      c.on('close', code => resolve({ ok: code === 0, err: out.trim().split(/\\r?\\n/).slice(-2).join(' ') }));\n      c.on('error', e => resolve({ ok: false, err: e.message }));\n    }) };\n}\nlet POOL_TICKING = false;\n// Fire-and-forget: never blocks the caller (the open step can take minutes) and never overlaps itself in this process.\nfunction poolKick(cfg) {\n  if (POOL_TICKING || cfg.vmPool?.enabled === false || !vmb.installed()) return;\n  POOL_TICKING = true;\n  vmpool.tick(HOME, poolDeps(cfg)).catch(() => {}).finally(() => { POOL_TICKING = false; });\n}\n\n// allow globs -> claim paths: `test/**` and `src/*.ts` claim their folder"
+  },
+  {
+   "old": "...(meta.role === 'browsertest' ? { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) } : {}) },",
+   "new": "...(meta.role === 'browsertest' ? (isPoolReq(meta) ? { kind: 'browser', pool: true, poolKey: depsKey(root) } : { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) }) : {}) },"
+  },
+  {
+   "old": "  let parked = !!cfg._startAfterWindow;\n",
+   "new": "  let parked = !!cfg._startAfterWindow;\n  if (meta.role === 'browsertest' && isPoolReq(meta)) { opts.pool = () => ({ vms: vmpool.readyVms(vmpool.readState(HOME)) }); opts.onPoll = () => poolKick(cfg); }\n"
+  },
+  {
+   "old": "    try { await lease?.end(); } finally { await coord.releaseSlot(HOME, slot); }\n    await redraw();\n  }\n}",
+   "new": "    try { await lease?.end(); } finally { await coord.releaseSlot(HOME, slot); }\n    if (meta.role === 'browsertest') poolKick(cfg); // a pool VM was returned: idle/close rules\n    await redraw();\n  }\n}"
+  },
+  {
+   "old": "    const r = await SLOT_CTX.run({ slot, opts, usageLease: !!lease }, async () => {",
+   "new": "    if (meta.role === 'browsertest' && isPoolReq(meta)) ropts = { ...ropts, poolVm: coord.slotEntry(HOME, slot)?.vm || '' };\n    const r = await SLOT_CTX.run({ slot, opts, usageLease: !!lease }, async () => {"
+  },
+  {
+   "old": "  { const g = gateError(cfg, meta, root, agent); if (g) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: g }); }\n  const exp",
+   "new": "  if (isPoolReq(meta) && meta.role === 'browsertest') {\n    if (!ropts.poolVm) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: 'vm: pool was granted no pool VM (scheduler error): see lc load' });\n    meta.vm = ropts.poolVm.replace(/^lc-/, ''); meta.poolGranted = true; // lent by the scheduler for this task only\n  }\n  { const g = gateError(cfg, meta, root, agent); if (g) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: g }); }\n  const exp"
+  },
+  {
+   "old": "  if (meta.role === 'browsertest') {\n    if (!meta.vm) return",
+   "new": "  const poolReq = isPoolReq(meta);\n  if (!poolReq && !meta.poolGranted) { try { if (meta.vm && vmpool.isPoolName(vmm.vmName(meta.vm))) return `${meta.vm} is an lc pool VM: pool VMs are lent only by the scheduler, write \"vm: pool\" in browser cards`; } catch {} }\n  if (poolReq && meta.role !== 'browsertest') return '\"vm: pool\" is only for browsertest cards (other roles name a VM leased to their agent)';\n  if (poolReq && /^(on|true|yes)$/i.test(String(meta.live || ''))) return '\"vm: pool\" cannot be used with \"live: on\" (a live dev server belongs to one named VM): name a leased VM instead';\n  if (meta.role === 'browsertest') {\n    if (!meta.vm) return"
+  },
+  {
+   "old": "    if (/^(on|true|yes)$/i.test(String(meta.live || ''))) {\n      let vn;",
+   "new": "    if (poolReq) { /* the VM is chosen at grant time; serve/build checks below still apply */ }\n    if (/^(on|true|yes)$/i.test(String(meta.live || ''))) {\n      let vn;"
+  },
+  {
+   "old": "    try { if (checkVmsFor(root).includes(vmm.vmName(meta.vm))",
+   "new": "    try { if (!poolReq && (checkVmsFor(root).includes(vmm.vmName(meta.vm))"
+  },
+  {
+   "old": "(readCheckPool().vms || []).some(v => v.name === vmm.vmName(meta.vm))) return `${meta.vm} is a shared",
+   "new": "(readCheckPool().vms || []).some(v => v.name === vmm.vmName(meta.vm)))) return `${meta.vm} is a shared"
+  },
+  {
+   "old": "  if (meta.vm) {\n    let name;\n    try { name = vmm.vmName(meta.vm); } catch (e) { return e.message; }\n    if (!vmm.leaseOk",
+   "new": "  if (meta.vm && !poolReq && !meta.poolGranted) {\n    let name;\n    try { name = vmm.vmName(meta.vm); } catch (e) { return e.message; }\n    if (!vmm.leaseOk"
+  },
+  {
+   "old": "    if (sub === 'open') {\n      const agent",
+   "new": "    if (sub === 'open') {\n      if (vmpool.isPoolName(name)) { console.log(`refused: ${name} is an lc pool VM, lent by the scheduler to browser cards with \"vm: pool\"; lease another VM`); return 3; }\n      const agent"
+  },
+  {
+   "old": "    if (!sub || sub === 'status') {\n      const h = await vmb.status();",
+   "new": "    if (sub === 'pool') {\n      // lc vm pool [status] | tick: the adaptive browser VM pool (bin/vmpool.mjs); config \"vmPool\": max, openAfterSec, idleStopMin, minUpMin, destroyAfterMin\n      const st = vmpool.readState(HOME), pc = vmpool.poolCfg(cfg);\n      if (args[1] === 'tick') { if (!vmb.installed()) { console.log('VM broker not installed'); return 1; } const r = await vmpool.tick(HOME, { ...poolDeps(cfg), gapMs: 0 }); console.log(r.error ? 'tick failed: ' + r.error : (r.done || []).join('; ') || 'nothing to do'); return r.error ? 1 : 0; }\n      console.log(vmpool.poolLine(st) + `  (open after ${pc.openAfterSec}s wait; idle stop ${pc.idleStopMin} min; min up ${pc.minUpMin} min; destroy after ${pc.destroyAfterMin} min stopped)`);\n      for (const [n, m] of Object.entries(st.vms)) console.log(`  ${n}: ${m.running ? (m.busy ? 'busy' : 'idle') : 'stopped'}, key ${m.key || '-'}`);\n      if (st.opening) console.log(`  opening ${st.opening.name}`);\n      if (st.reason) console.log(`  note: ${st.reason}`);\n      return 0;\n    }\n    if (!sub || sub === 'status') {\n      const h = await vmb.status();"
+  },
+  {
+   "old": "lastRecycleAt = 0, lastVmIdleCheck = 0;",
+   "new": "lastRecycleAt = 0, lastVmIdleCheck = 0, lastPoolAt = 0;"
+  },
+  {
+   "old": "        // GPU underuse while tasks run (model on the CPU, misconfigured server)",
+   "new": "        // VM pool: close idle pool VMs even when no task is polling (cheap: state file; a tick only when pool VMs exist)\n        if (!dry && now - lastPoolAt > 60000) { lastPoolAt = now; if (Object.keys(vmpool.readState(HOME).vms).length) poolKick(cfg); }\n        // GPU underuse while tasks run (model on the CPU, misconfigured server)"
+  },
+  {
+   "old": "  lc vm open|close|release <name> --agent N",
+   "new": "  lc vm pool [status|tick]            the adaptive browser VM pool (browser cards use \"vm: pool\")\n  lc vm open|close|release <name> --agent N"
+  },
+  {
+   "old": "      console.log(`a new VM (${(a.cpu.hostShare * 100).toFixed(0)}% CPU, ${h.limits.memoryMB} MB): ${a.ok ? 'can start now' : 'NOT now: ' + a.reasons.join('; ')}`);\n",
+   "new": "      console.log(`a new VM (${(a.cpu.hostShare * 100).toFixed(0)}% CPU, ${h.limits.memoryMB} MB): ${a.ok ? 'can start now' : 'NOT now: ' + a.reasons.join('; ')}`);\n      if (h.headroom) console.log(`admission: ${h.limits.admission || 'nominal'}; measured CPU share ${(h.headroom.measuredShare * 100).toFixed(0)}% of the host; ${h.headroom.vmsThatFit} more VM(s) fit now`);\n      { const ps = vmpool.readState(HOME); if (Object.keys(ps.vms).length) console.log(vmpool.poolLine(ps, h.limits?.maxVms)); }\n"
+  }
+ ]
+}

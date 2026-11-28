@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+process.on('exit', () => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch {} });
 import http from 'node:http';
 import * as pool from '../bin/vmpool.mjs';
 import * as coord from '../bin/coord.mjs';
@@ -15,7 +16,9 @@ assert.equal(vmb.BROKER_ROOT, tmpRoot, 'tests must never talk to the real VM bro
 import { createBroker, admitMeasured, headroom, rebalancePlan, measuredShare, dynamicShare } from '../vm/broker/broker.mjs';
 import { admit } from '../vm/vm.mjs';
 
-const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lcp-')));
+const MADE = [];
+process.on('exit', () => { for (const d of MADE) try { fs.rmSync(d, { recursive: true, force: true }); } catch {} });
+const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lcp-'))); MADE.push(d); return d; };
 const NOW = Date.parse('2026-11-28T12:00:00Z');
 const MIN = 60000;
 const PC = pool.poolCfg({});
@@ -270,7 +273,7 @@ function brokerWith(adm, vms) {
     if (i.op === 'status') return { ok: true, out: JSON.stringify({ logicalCpus: 12, cpuLoadPct: 10, freeMB: 40000, totalMB: 65000, hyperv: true, vms, baseExists: true, credExists: true, switches: [] }) };
     return { ok: true, out: 'ok' };
   };
-  const b = createBroker({ root: fs.mkdtempSync(path.join(os.tmpdir(), 'lcpb-')), cfg: adm ? { admission: adm } : {}, runOps, logicalCpus: 12 });
+  const b = createBroker({ root: tmp(), cfg: adm ? { admission: adm } : {}, runOps, logicalCpus: 12 });
   return { b, calls };
 }
 const idleVms = n => Array.from({ length: n }, (_, i) => ({ name: 'lc-pool-' + (i + 1), state: 'Running', cpuUsage: 1, memoryMB: 2048, count: 3, limit: 80, violations: [] }));
@@ -310,7 +313,7 @@ test('broker: measured create passes the dynamic start limit; the rebalance op i
 test('broker: dry rebalance is forwarded with dry=true (ops.ps1 prints the plan and changes nothing)', async () => {
   const seen = [];
   const runOps = async i => { seen.push(i); return { ok: true, out: i.op === 'status' ? JSON.stringify({ logicalCpus: 12, hyperv: true, vms: [], baseExists: true }) : 'WOULD SET' }; };
-  const b = createBroker({ root: fs.mkdtempSync(path.join(os.tmpdir(), 'lcpb-')), cfg: { admission: 'measured' }, runOps, logicalCpus: 12 });
+  const b = createBroker({ root: tmp(), cfg: { admission: 'measured' }, runOps, logicalCpus: 12 });
   const r = await b.op({ op: 'rebalance', dry: true });
   assert.equal(r.ok, true);
   const rb = seen.find(i => i.op === 'rebalance');

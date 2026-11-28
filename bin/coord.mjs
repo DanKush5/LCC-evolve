@@ -283,12 +283,12 @@ export function loadSummary(home, opts) {
   const est = estimateWait(q, null, opts.cap);
   const newWait = running.length < opts.cap && !queued.length ? 0 : est.waitSec;
   const hold = readDrain(home);
-  const cv = capacityView(q.entries, opts.cap);
   const pst = vmpool.readState(home), kvFull = !!(opts.admit && running.length && kvUsed(q.entries, opts.admit.reserve) + opts.admit.reserve > opts.admit.budget);
   const waitTxt = queued.length ? vmpool.waitReasons(q.entries, pst, { kvFull, slotsFull: running.length >= opts.cap }) : '';
   const poolTxt = Object.keys(pst.vms).length || queued.some(e => e.pool) ? vmpool.poolLine(pst) : '';
+  const cv = capacityView(q.entries, opts.cap);
   return { agents: cv.agents, idleSlots: cv.idle, drain: hold ? hold.reason : undefined, kvUsed: opts.admit ? kvUsed(q.entries, opts.admit.reserve) : undefined, kvBudget: opts.admit?.budget, running: running.length, queued: queued.length, cap: opts.cap, share: opts.share, avgTaskSec: Math.round(avgDuration(q)), newTaskWaitSec: newWait,
-    text: `${opts.admit ? `KV est ${Math.round(kvUsed(q.entries, opts.admit.reserve) / 1000)}k/${Math.round(opts.admit.budget / 1000)}k tokens | ` : ''}${hold ? `DRAIN HOLD (${hold.reason}; new tasks wait until it is released) | ` : ''}running ${running.length}/${opts.cap}${running.length ? ' (' + by(running) + ')' : ''} | queued ${queued.length}${queued.length ? ' (' + by(queued) + ')' : ''} | a new task would wait ~${newWait}s (avg task ${Math.round(avgDuration(q))}s) | fair share ${opts.share} per agent while others wait | ${cv.text}${waitTxt ? ' | ' + waitTxt : ''}${poolTxt ? ' | ' + poolTxt : ''}`, waitReasons: waitTxt, poolLine: poolTxt };
+    text: `${opts.admit ? `KV est ${Math.round(kvUsed(q.entries, opts.admit.reserve) / 1000)}k/${Math.round(opts.admit.budget / 1000)}k tokens | ` : ''}${hold ? `DRAIN HOLD (${hold.reason}; new tasks wait until it is released) | ` : ''}running ${running.length}/${opts.cap}${running.length ? ' (' + by(running) + ')' : ''} | queued ${queued.length}${queued.length ? ' (' + by(queued) + ')' : ''} | a new task would wait ~${newWait}s (avg task ${Math.round(avgDuration(q))}s) | fair share ${opts.share} per agent while others wait${waitTxt ? ' | ' + waitTxt : ''}${poolTxt ? ' | ' + poolTxt : ''} | ${cv.text}`, waitReasons: waitTxt, poolLine: poolTxt };
 }
 
 // ---------- delegation audit (who wrote the code: local model or the agent by hand) ----------
