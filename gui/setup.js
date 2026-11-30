@@ -96,7 +96,7 @@
           install?'Install and verify role components':'Save settings only',tune && role!=='orchestrator' && 'Open calibration'].filter(Boolean).map(t=>el('li',{},t))));
       card.replaceChildren(el('small',{},'Setup · '+(step+1)+' of '+names.length),el('h2',{},title),content,
         el('p',{role:'alert',class:'error-inline'},failure),el('footer',{},step>0 && button('Back',()=>{step--;draw();}),
-          button('Leave setup',async()=>{try{await api('PUT','/api/user',{setupDone:true});}catch{}finish('Activity');}),step<names.length-1?button('Continue',next,true):button('Apply',apply,true)));
+          button('Skip setup',async()=>{try{await api('PUT','/api/user',{setupDone:true});finish('Activity');}catch(e){failure='Could not save: '+e.message;draw();}}),step<names.length-1?button('Continue',next,true):button('Apply',apply,true)));
     }
     draw();
   }

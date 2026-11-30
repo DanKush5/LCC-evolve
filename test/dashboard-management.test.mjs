@@ -134,3 +134,13 @@ test('manual wake honors manager, machine and reported worker consent',async t =
   fleet.rememberBlock(dir,m);
   assert.equal((await request({enabled:true},m)).status,404);
 });
+
+test('Skip setup still saves when the saved file already holds a setting this install does not know', t => {
+  const dir = home(t); writeUser({ monitor: { noSuchKeyFromAnotherVersion: 1 } }, dir);
+  const result = applyUserChanges(dir, { setupDone: true });
+  assert.ok(result.ok, JSON.stringify(result.errors));
+  writeUser(result.user, dir);
+  assert.equal(buildPayload(dir).firstRun, false);
+  // a NEW invalid setting is still refused
+  assert.equal(applyUserChanges(dir, { set: { 'nope.nothing': 1 } }).ok, false);
+});

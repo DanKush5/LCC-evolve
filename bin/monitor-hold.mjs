@@ -33,6 +33,11 @@ export function unattended(ctx, activeKeys) {
   // itself set under an earlier policy. The alert stays open for the manager/architect.
   if (o.unattendedAction === 'none') {
     const st = readState(ctx.home);
+    // a recorded hold with no live hold behind it is stale (hold expired / server restarted): drop the record
+    if (st.hold && !ctx.readHold()) {
+      writeState(ctx.home, { ...st, hold: null });
+      return 'Dropped stale monitor hold record (no live hold)';
+    }
     if (st.hold && ctx.readHold()?.by === 'monitor') {
       ctx.clearHold();
       writeState(ctx.home, { ...st, hold: null });

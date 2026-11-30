@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as coord from './coord.mjs';
+import * as park from './park.mjs';
 import * as mem from './memory.mjs';
 import * as lib from './library.mjs';
 import * as libt from './libtools.mjs';
@@ -3070,6 +3071,10 @@ export function checkFailBlock(r, accept) {
 async function settleWave(cfg, dir, agentFlag) {
   const out = {};
   digestWave(dir, out);
+  if (park.isParked(dir)) {
+    // parked wave (D50): nothing is applied until the review at normal usage; claims stay pinned
+    return `PARKED ${path.basename(dir)}: ${out.ready.length} ready task(s) NOT applied (parked for review).\n  review: lc digest ${path.basename(dir)}; per task lc show <task> then lc apply <task> (or reject); then lc unpark <wave>`;
+  }
   const msgs = {};
   for (const t of out.ready) {
     const tf = t.endsWith('.md') ? t : t + '.md';
@@ -3122,6 +3127,14 @@ export function settleSummary(dir, msgs, digestOut) {
     handle.length ? 'FOR YOU (everything else needs no action):' : 'FOR YOU: nothing', ...handle.map(h => '  - ' + h),
     calls ? `-- checker triage: ${calls} call(s), ~$${cost.toFixed(3)}` : '',
     v3calls ? `-- checker verifier: ${v3calls} call(s), ~$${v3cost.toFixed(3)}` : ''].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
+}
+
+// `lc server hold <word>` (brief 263 #1): a positional word never sets a hold; release/status act as the subcommands.
+export function serverHoldWord(args) {
+  const w = args[1];
+  if (w == null || String(w).startsWith('--')) return { act: 'hold' };
+  if (w === 'release' || w === 'status') return { act: w, note: `"lc server hold ${w}" read as "lc server ${w}" (a word after hold never sets a hold)` };
+  return { act: 'refuse', msg: `lc server hold: unexpected word "${w}", no hold set. Did you mean: lc server hold --reason "${w}" [--minutes N] (set a hold) | lc server release | lc server status ?` };
 }
 
 export async function applyTask(cfg, taskFile, force, agentFlag, acceptSpec, acceptCheck) {
@@ -3194,6 +3207,11 @@ const pidFile = () => path.join(HOME, 'logs', 'server.pid');
 
 // Start llama-server detached (it outlives this process and the calling agent's shell), then wait for /health.
 // One start at a time machine-wide: two llama-server processes loading at once crash in CUDA init.
+// The gui opens once per server start that a user-facing command (lc start, lc run) caused: gui.autoOpen, --no-gui, LC_NO_GUI; never in CI/tests/VMs.
+async function openGuiOnce() {
+  try { const g = await import('./guilaunch.mjs'); const r = await g.autoOpenAfterStart(HOME, { serverKey: Date.now(), noGui: process.argv.includes('--no-gui') }); if (r.opened) console.log('lc gui opened: ' + g.guiUrl(r.st)); }
+  catch (e) { console.log('lc gui not opened: ' + e.message); }
+}
 async function startServer(cfg, quiet, admitted = false) {
   return coord.withLock(path.join(HOME, 'state', 'start.lock'), () => startServerInner(cfg, quiet, admitted), { waitMs: 600000, staleMs: 600000 });
 }
@@ -3686,7 +3704,9 @@ const USAGE = `lc: local coding worker
   lc server drain-restart [--env K=V ...] [--parallel N] [--ctx N] [--save] [--hold [min]] [--reason t] [--max-wait min]
                                     graceful model restart: new tasks QUEUE (drain hold), running tasks finish, server restarts with the settings
                                     (temporary unless --save), hold released (or kept --hold for an exclusive window); lc wait/settle just keep waiting
-  lc server hold|release|status     manual drain hold (queue grants nothing; expires by itself) / end it / show it
+  lc server hold|release|status     manual drain hold (queue grants nothing; expires by itself) / end it / show it; set one with hold --reason "<why>" (a bare word after hold is refused)
+  lc run <wave> --park [--detach]   park mode (low usage): no apply at settle, no checker pass, claims pinned; review later
+  lc park [list] | lc unpark <wave> list the parked review backlog / end a park after reviewing (lc show + lc apply per task)
   lc config [get|set|unset|lock|unlock|profile|path|validate|import]   view/edit settings (user.json); plain = summary with sources
   lc capacity                            how many leads / parallel waves / tasks per wave this machine supports, with sources
   lc calibrate [--quick] [--minutes N]   tune server settings (parallel, ctx, batch, KV cache, threads) for this GPU/RAM; or use lc gui
@@ -3811,7 +3831,8 @@ async function main(argv) {
     return 0;
   }
   if (cmd === 'server') {
-    const sub = args[0];
+    let sub = args[0];
+    if (sub === 'hold') { const hw = serverHoldWord(args); if (hw.act === 'refuse') { console.log(hw.msg); return 1; } if (hw.act !== 'hold') { console.log(hw.note); sub = hw.act; } }
     if (sub === 'release') { const had = coord.readDrain(HOME); coord.clearDrain(HOME); console.log(had ? 'drain hold released: queued tasks start' : 'no drain hold was set'); return 0; }
     if (sub === 'hold') { const d = coord.setDrain(HOME, { reason: String(flag('reason', 'manual hold')), minutes: +flag('minutes', 60), by: String(flag('agent', 'manual')) }); console.log(`drain hold set until ${d.until}: new tasks queue; lc server release ends it`); return 0; }
     if (sub === 'status') { const l = coord.loadSummary(HOME, coordOpts(cfg)); console.log(l.text); console.log(`server: ${(await isUp(cfg)) ? 'up' : 'down'}; maintenance: ${fs.existsSync(path.join(HOME, 'state', 'maintenance.json')) ? 'yes' : 'no'}`); return 0; }
@@ -3845,10 +3866,7 @@ async function main(argv) {
     const wasUp = await isUp(cfg);
     if (!wasUp) calibrationHint(cfg);
     const ok = await startServer(cfg, false);
-    if (ok && !wasUp) { // the gui opens once per server start (gui.autoOpen, --no-gui, never in CI/tests/VMs)
-      try { const g = await import('./guilaunch.mjs'); const r = await g.autoOpenAfterStart(HOME, { serverKey: Date.now(), noGui: !!flag('no-gui') }); if (r.opened) console.log('lc gui opened: ' + g.guiUrl(r.st)); }
-      catch (e) { console.log('lc gui not opened: ' + e.message); }
-    }
+    if (ok && !wasUp) await openGuiOnce();
     return ok ? 0 : 1;
   }
   if (cmd === 'dashboard-server' && ['start','stop','restart'].includes(args[0])) {
@@ -3928,6 +3946,21 @@ async function main(argv) {
     }
     for (const r of refused) console.log(line(r));
     if (!tasks.length) return 2;
+    { // routing warning (warning only) + park mode (D50: low-usage bulk queue, review later)
+      const metas = tasks.map(t => { try { return { ...parseTask(fs.readFileSync(t, 'utf8')).meta, name: path.basename(t, '.md') }; } catch { return null; } }).filter(Boolean);
+      const rw = park.routingWarning(metas, cfg.routing?.testPaths || []);
+      if (rw) console.log(rw);
+      const dirs = [...new Set(tasks.map(t => path.dirname(t)))];
+      if (flag('park') && !dirs.every(park.isParked)) {
+        const refuse = park.parkRefusal(root, dirs, +(cfg.park?.maxWaves ?? 6));
+        if (refuse) { console.log(refuse); return 1; }
+        let base = ''; try { base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim(); } catch {}
+        const byDir = {}; for (const t of tasks) (byDir[path.dirname(t)] ||= []).push(path.basename(t, '.md'));
+        park.parkWaves(root, dirs, { agent: flag('agent') || 'main', base, tasks: byDir });
+        await coord.updateBoard(root, HOME, coordOpts(cfg), b => { for (const d of dirs) park.pinClaims(b, flag('agent') || 'main', path.relative(root, d).split(path.sep).join('/')); });
+        console.log(`PARKED ${dirs.map(d => path.relative(root, d).split(path.sep).join('/')).join(', ')}: results stay unapplied, no checker pass, claims of ${flag('agent') || 'main'} pinned. Review later: lc park list`);
+      }
+    }
     // Maintenance (e.g. another model temporarily owns the GPU): wait instead of failing or auto-starting.
     const maint = path.join(HOME, 'state', 'maintenance.json');
     let saidMaint = false;
@@ -3938,7 +3971,10 @@ async function main(argv) {
     const service = availability(cfg);
     cfg._startAfterWindow = cfg.autoStart !== false && (fleet.enabled(cfg) ? fleet.allModelWindowsClosed(cfg, HOME) : service.phase !== 'open');
     if (cfg._startAfterWindow) console.log(`LC tasks will queue: ${service.reason || 'all model PCs are outside their availability policy'}`);
-    else if (!(await isUp(cfg)) && (cfg.autoStart === false || !(await startServer(cfg, true)))) { await health(cfg, false); return 1; }
+    else if (!(await isUp(cfg))) {
+      if (cfg.autoStart === false || !(await startServer(cfg, true))) { await health(cfg, false); return 1; }
+      await openGuiOnce(); // this command started the model server: the dashboard opens like with `lc start`
+    }
     if (flag('chain') && args.length > 1) {
       // run several dependency-free waves back to back in ONE process (one background command, one wake-up)
       // --chain --detach: every wave is handed to its OWN detached runner (marker + log in the wave folder) before this command returns, so
@@ -4092,6 +4128,23 @@ async function main(argv) {
     for (const h of hits.slice(0, 25)) { const m = /^([^:]+):(\d+):(.*)$/.exec(h); console.log(m ? `${m[1]}:${m[2]}  ${m[3].trim().slice(0, 140)}` : h.slice(0, 160)); }
     console.log(hits.length > 25 ? `... ${hits.length - 25} more (narrow the regex or add paths)` : `-- ${hits.length} hit(s)`);
     return hits.length ? 0 : 1;
+  }
+  if (cmd === 'park' || cmd === 'unpark') {
+    // D50 park mode: `lc park [list]` shows the review backlog; `lc unpark <wave>` ends the park after the review.
+    const root = repoRoot(path.resolve(flag('root', process.cwd())));
+    if (cmd === 'park') {
+      if (args[0] && args[0] !== 'list') { console.log(`lc park: unknown word "${args[0]}". Park a wave with: lc run <wave> --park --detach --agent <name>; show the backlog with: lc park list`); return 1; }
+      console.log(park.parkListText(root)); return 0;
+    }
+    if (!args[0]) { console.log('usage: lc unpark <wave folder> --agent <name>   (after reviewing and applying/rejecting each task)'); return 1; }
+    const dir = path.resolve(args[0]);
+    if (!park.isParked(dir)) { console.log(`${args[0]} is not parked. Parked waves:\n${park.parkListText(root)}`); return 1; }
+    const hit = park.unparkWave(root, dir);
+    await coord.updateBoard(root, HOME, coordOpts(cfg), b => park.unpinClaims(b, hit?.wave || path.relative(root, dir).split(path.sep).join('/')));
+    const left = fs.readdirSync(dir).filter(f => f.endsWith('.result.json')).map(f => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } })
+      .filter(r => r && r.status === 'OK' && Array.isArray(r.edits) && r.edits.length && !r.applied).map(r => path.basename(r.task || '', '.md'));
+    console.log(`unparked ${hit?.wave || args[0]}; claims unpinned (release them after the gate: lc release --all --agent <name>).${left.length ? `\n  ${left.length} PASS task(s) were never applied (rejected or forgotten): ${left.join(', ')}` : ''}`);
+    return 0;
   }
   if (cmd === 'settle') {
     const dir = path.resolve(args[0] || '.');

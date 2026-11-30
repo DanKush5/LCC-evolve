@@ -8,7 +8,7 @@ runner, notify) as arguments so tests can inject fakes; no module-level state.
 ## Config `cfg.monitor` (merged over MONITOR_DEFAULTS exported from monitor-checks.mjs)
 everyBusyMin 30, baselineEveryHours 3, modelMaxPerDay 6, notifyOwner true, unattendedAction 'none' (owner 2026-11-29: alerts never drain-hold the queue on their own; the manager routes act alerts to the architect; 'hold' is opt-in), unattendedMin 15,
 holdClearMin 10, realertMin 60, gpuLowPct 30 (GPU util below this while tasks run), gpuLowFracOfCalib 0.5 (also low
-when below this fraction of `calibUtilPct`), vramPct null (vram-high OFF: no VRAM cap, only spill protection via vram-crowding; a number turns the watch on; limits.maxVramPct is NOT used), crowdVramPct 97,
+when below this fraction of `calibUtilPct`), vramPct 98 (vram-high, severity act; limits.maxVramPct is NOT used), crowdVramPct 97,
 crowdTpsFrac 0.5, errRatePct 25 (ERROR+TIMEOUT+TRUNCATED share of the window's tasks, min 4 tasks), noEditsRatePct 30,
 rateBaselineFactor 2 (a rate must also be >= this times the rolling baseline rate), ctxExceededMax 3,
 kvAdmissionMax 1, queueWaitMaxMin 20, stuckMin 10, restartsMax 2, ramPct 92, diskFreeGB 5, pollingMax 8 (lead polling
@@ -21,7 +21,7 @@ events per chat), sourceReadsMax 10, handShareMax 0.25, testFailMax 3, throttleR
   Option = `{ label, cmd }` (cmd is an exact lc command or '' for "wait"). Every field of `snap` is optional; a missing
   (null/undefined) field skips its check. Findings (key: condition -> sev):
   - `gpu-low`: tasksRunning >= 2 and gpuUtilPct < o.gpuLowPct, or < o.gpuLowFracOfCalib * calibUtilPct -> watch
-  - `vram-high`: only when o.vramPct is a number: vramUsedMB / vramTotalMB * 100 > o.vramPct -> watch
+  - `vram-high`: vramUsedMB / vramTotalMB * 100 > o.vramPct -> act
   - `vram-crowding`: vram used pct >= o.crowdVramPct AND decodeTps != null AND calibTps > 0 AND decodeTps < o.crowdTpsFrac *
     calibTps -> act. Evidence: used/total MB and %, each process in `vramProcs` [{ name, pid, mb }] sorted desc (non-llama
     marked), decode tok/s vs calibrated, `crowdingMin` (minutes it lasted, if given). options = `crowdingOptions(snap, o)`.

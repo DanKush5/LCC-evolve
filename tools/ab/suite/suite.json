@@ -1,0 +1,15 @@
+{
+  "comment": "Task suite for tools/ab/run.mjs. refLines = added + removed lines of the short reference solution in ref/. Each task has tasks/<id>.md and a red-on-base, green-with-ref test in test/<id>.test.mjs.",
+  "tasks": [
+    { "id": "b1", "type": "bug fix",         "difficulty": "easy",   "refLines": 5 },
+    { "id": "b2", "type": "bug fix",         "difficulty": "easy",   "refLines": 9 },
+    { "id": "e1", "type": "mechanical data", "difficulty": "easy",   "refLines": 25 },
+    { "id": "e2", "type": "mechanical sweep","difficulty": "easy",   "refLines": 22 },
+    { "id": "c1", "type": "extend existing", "difficulty": "medium", "refLines": 8 },
+    { "id": "c2", "type": "extend existing", "difficulty": "medium", "refLines": 8 },
+    { "id": "d1", "type": "refactor",        "difficulty": "medium", "refLines": 11 },
+    { "id": "d2", "type": "refactor",        "difficulty": "medium", "refLines": 21 },
+    { "id": "a1", "type": "new module",      "difficulty": "hard",   "refLines": 22 },
+    { "id": "a2", "type": "new module",      "difficulty": "hard",   "refLines": 20 }
+  ]
+}

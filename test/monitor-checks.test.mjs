@@ -63,15 +63,10 @@ test('gpu-low fires when gpuUtilPct is just below threshold', () => {
 // =============================================================================
 // vram-high: vramUsedMB / vramTotalMB * 100 > o.vramPct -> watch
 // =============================================================================
-const OV = { ...O, vramPct: 95 }; // vram-high is off by default; these tests turn it on explicitly
+const OV = { ...O, vramPct: 95 };
 
-test('vram-high is OFF by default (no VRAM cap; spill is vram-crowding)', () => {
-  const s = snap({ vramUsedMB: 19900, vramTotalMB: 20000 });
-  assert.equal(mc.runChecks(s, O).find(f => f.key === 'vram-high'), undefined);
-});
-
-test('monitorOpts: vramPct ignores limits.maxVramPct; cfg.monitor.vramPct turns it on', () => {
-  assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 } }).vramPct, null);
+test('monitorOpts: vramPct defaults to 98, ignores limits.maxVramPct, cfg.monitor.vramPct overrides', () => {
+  assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 } }).vramPct, 98);
   assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 }, monitor: { vramPct: 97 } }).vramPct, 97);
 });
 
@@ -80,7 +75,7 @@ test('vram-high fires when vram usage exceeds threshold', () => {
   const findings = mc.runChecks(s, OV);
   const vramHigh = findings.find(f => f.key === 'vram-high');
   assert.ok(vramHigh, 'vram-high finding present');
-  assert.equal(vramHigh.sev, 'watch');
+  assert.equal(vramHigh.sev, 'act');
   assert.ok(vramHigh.evidence.some(e => e.includes('vramPct')));
 });
 

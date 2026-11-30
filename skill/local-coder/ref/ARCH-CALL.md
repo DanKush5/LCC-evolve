@@ -23,7 +23,18 @@ After planning the manager sends items in batches (`.lc/<job>/BATCH-NN.md`, see 
 | Next wave / polish due | Write ALL briefs of the next wave at once into WAVES.md (or the polish brief). |
 | Unexplained red gate | Diagnose from the evidence or request one exact check. |
 | Monitor / health alert, drain hold | Production must keep running (owner rule). Pick a remedy that does not stop the queue or the server: a threshold or config fix, fewer slots, or a tooling fix (yourself if small). Release a stray hold. Record the reason. |
-| Final review | Review the integrated result against intent; write FINAL-REVIEW.md. |
+| Parked backlog, bulk mode (ref/MGR-TIERS.md) | Unreviewed parked waves are never gated, applied or committed. At normal, order the backlog review before new waves; over the cap, pick which parked waves to review first or drop. |
+| Wave end / review evidence | Read gate results plus the top 3 risk-ranked diffs of the wave (risk paths in PLAN.md, then size); not every diff (D52). A defect found there becomes a fix brief and widens the risk paths. |
+| Final review | Review the integrated result against intent (gate results + risk-ranked diffs, parked backlog empty); write FINAL-REVIEW.md, including a manager-state check. |
+
+## Manager-state check (owner 2026-11-30)
+Cadence: every 3rd batch, at every batch that closes a wave after >= 2 waves without a check, and in the final review. The manager marks it due in the batch. Check, from MANAGER-STATE.md, `.lc/<job>/MANAGER.md` (wake lines), `lc board`, `lc park list`, `lc usage`, `lc stats --since <last check>` and `tools/review-metrics.mjs --since <last check>` (manager chat):
+1. State truth: every live agent, claim holder, open batch and parked wave in MANAGER-STATE.md matches `lc board`/registry; no stale ids or "running" for finished agents; next action concrete; cold-start complete (ref/STATE-FILES.md).
+2. Queue discipline: pool <= 5; idle-slot gaps acted on (wake lines show action, `lc stats` idle by "no tickets"); lone-lead tail; no spawn held while idle; WAVES.md never ran dry without a batch.
+3. Hand-back discipline: `lc audit` before release, acceptance rerun recorded, risk reviewer started where due, claims released only after the rerun, no manager source edits.
+4. Tier and tokens: tier mode followed (bulk park in lean/hold, backlog review first at normal); polls, source reads and turns of the manager chat in line with the last check.
+5. Batches: evidence-only items, send triggers kept, one open batch.
+Correct what is wrong: rewrite the wrong MANAGER-STATE.md lines directly, add `Architect check <date>: <corrections>` there, and fix the skill (kit) when a rule caused it. Record one DECISIONS line.
 
 If evidence is missing, name the exact file/range or command; the manager gets it into the next batch. Work from the batch evidence plus `lc ask`/`lc outline`/`lc changes --analyze`; no recursive exploration.
 

@@ -126,3 +126,17 @@ test('decode speed accepts slot prefixes and excludes prompt processing', () => 
   ];
   assert.equal(mp.decodeTpsFromLog(lines.join('\n')), 25);
 });
+
+test('totalDecodeTpsFromLog sums each slot\'s latest tg_3s within the window', () => {
+  const log = [
+    '14.45.269.498 I slot print_timing: id 11 | task 1 | n_gen =    488, tg =  31.75 t/s, tg_3s =  30.00 t/s',
+    '14.46.000.000 I slot print_timing: id  4 | task 2 | n_gen =    580, tg =  31.12 t/s, tg_3s =  40.00 t/s',
+    '14.48.100.000 I slot print_timing: id 11 | task 1 | n_gen =    586, tg =  31.90 t/s, tg_3s =  35.00 t/s',
+    '14.48.200.000 I slot print_timing: id  7 | task 3 | n_gen =      9, tg =  20.00 t/s, tg_3s =  25.00 t/s',
+  ].join('\n')
+  // slot 11 latest 35, slot 4 (2.2 s old) 40, slot 7 25 -> 100; the older slot 11 line is not counted twice
+  assert.equal(mp.totalDecodeTpsFromLog(log), 100)
+  // a slot whose newest line is older than the window has finished and is dropped
+  assert.equal(mp.totalDecodeTpsFromLog(log, 1000), 60)
+  assert.equal(mp.totalDecodeTpsFromLog('no timing here'), null)
+})

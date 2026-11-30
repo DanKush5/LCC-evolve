@@ -23,8 +23,11 @@ Refresh on every wake that changed something (see MANAGER.md wake check). Sectio
 - Batch status: open BATCH-NN, sent or not.
 - Wake routine (short).
 - Next actions (ordered, concrete).
-- Restart recipe: the New-manager bootstrap in MANAGER.md.
+- Parked backlog: `parked <n>` (pointer `lc park list`), which lead reviews it.
+- Restart recipe: ref/MGR-INTAKE.md "New-manager bootstrap".
+- Cold-start test (D53): a new manager with only this file, ARCHITECT-STATE.md, DECISIONS.md and `lc board` must know every live agent (id, brief, status), every open batch, the tier, the parked backlog and the next action. Write it so; compaction summaries are never the source.
 - Quirks.
+- `Architect check <date>`: the corrections from the last architect manager-state check (ref/ARCH-CALL.md), until applied.
 
 ## Rules for both
 - Pointers over copies: name the file, not its content. No code, no secrets, no personal data.

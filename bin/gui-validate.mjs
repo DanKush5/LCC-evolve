@@ -132,8 +132,10 @@ export function applyUserChanges(home, body = {}) {
   const hours = candidate.power?.serviceHours ?? defaults.power?.serviceHours ?? '';
   const drain = candidate.power?.drainMinutes ?? defaults.power?.drainMinutes ?? 10;
   if (!validHours(hours, drain)) errs.push({ key: 'power.serviceHours', msg: 'use HH:MM-HH:MM longer than the drain interval, or leave empty for all day' });
-  for (const e of validateUser(candidate, home)) errs.push(e);
-  for (const e of validateFleetUser(candidate)) errs.push(e);
+  // problems already in the saved file (e.g. settings from a different install version) must not block an unrelated save such as
+  // "Skip setup"; only problems this change introduces do
+  const before = readUser(home), seen = new Set([...validateUser(before, home), ...validateFleetUser(before)].map(e => JSON.stringify(e)));
+  for (const e of [...validateUser(candidate, home), ...validateFleetUser(candidate)]) if (!seen.has(JSON.stringify(e))) errs.push(e);
 
   if (errs.length > 0) return { ok: false, errors: errs };
   return { ok: true, user: candidate };

@@ -1922,6 +1922,89 @@
       "tunable": true,
       "appliesTo": "server-restart",
       "example": 256
+    },
+    "monitor.unattendedAction": {
+      "group": "Power & idle",
+      "label": "Monitor unattended action",
+      "help": "What the monitor does on an act alert nobody acks: none only notifies (production never halts), hold sets a drain hold.",
+      "type": "enum",
+      "options": ["none", "hold"],
+      "advanced": true,
+      "example": "none",
+      "appliesTo": "next-task"
+    },
+    "monitor.vramPct": {
+      "group": "Power & idle",
+      "label": "VRAM alert percent",
+      "help": "VRAM use that raises the vram-high act alert (notify only); 101 turns it off.",
+      "type": "int",
+      "unit": "%",
+      "min": 1,
+      "max": 101,
+      "advanced": true,
+      "example": 98,
+      "appliesTo": "next-task"
+    },
+    "monitor.crowdVramPct": {
+      "group": "Power & idle",
+      "label": "VRAM crowding percent",
+      "help": "VRAM use above which a decode collapse counts as spill (vram-crowding alert).",
+      "type": "int",
+      "unit": "%",
+      "min": 1,
+      "max": 100,
+      "advanced": true,
+      "example": 97,
+      "appliesTo": "next-task"
+    },
+    "monitor.crowdTpsFrac": {
+      "group": "Power & idle",
+      "label": "Decode collapse fraction",
+      "help": "Decode speed below this share of the calibrated speed counts as a collapse.",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "advanced": true,
+      "example": 0.5,
+      "appliesTo": "next-task"
+    },
+    "monitor.throttleReasons": {
+      "group": "Power & idle",
+      "label": "Hard throttle reasons",
+      "help": "GPU throttle reasons that raise an act alert on their own.",
+      "type": "list",
+      "advanced": true,
+      "example": ["hw_slowdown"],
+      "appliesTo": "next-task"
+    },
+    "monitor.softThrottleReasons": {
+      "group": "Power & idle",
+      "label": "Soft throttle reasons",
+      "help": "GPU throttle reasons that act only with a decode collapse (sw_power_cap is the normal power limit under load).",
+      "type": "list",
+      "advanced": true,
+      "example": ["sw_power_cap"],
+      "appliesTo": "next-task"
+    },
+    "routing.testPaths": {
+      "group": "Loop",
+      "label": "Test paths",
+      "help": "Path prefixes of tests and sims; lc run prints a routing warning when a local task writes there.",
+      "type": "list",
+      "advanced": true,
+      "example": ["tools/sims/", "test/"],
+      "appliesTo": "next-task"
+    },
+    "park.maxWaves": {
+      "group": "Loop",
+      "label": "Max parked waves",
+      "help": "Most parked (unreviewed, unapplied) waves one repo may hold; lc run --park refuses beyond it.",
+      "type": "int",
+      "min": 1,
+      "max": 50,
+      "advanced": true,
+      "example": 6,
+      "appliesTo": "next-task"
     }
   },
   "improve.enabled": {

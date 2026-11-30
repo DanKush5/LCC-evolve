@@ -12,10 +12,9 @@ const MONITOR_DEFAULTS = {
   realertMin: 60,
   gpuLowPct: 30,
   gpuLowFracOfCalib: 0.5,
-  // vram-high alert OFF by default (owner 2026-11-29: no VRAM cap, only "a cap at the max so no spillage"). A resident
-  // model normally fills VRAM; the real danger is spill, which vram-crowding (>= crowdVramPct AND decode collapse) catches.
-  // Set monitor.vramPct to a number to turn the watch alert back on.
-  vramPct: null,
+  // vram-high alert at 98% (owner 2026-11-30; was off 2026-11-29, 85 before). Severity 'act' so a waiting manager is woken
+  // at once; it only notifies (drain hold policy is monitor.unattendedAction, default none). Set monitor.vramPct to 101 to disable.
+  vramPct: 98,
   crowdVramPct: 97,
   crowdTpsFrac: 0.5,
   errRatePct: 25,
@@ -52,7 +51,7 @@ function monitorOpts(cfg) {
     realertMin: m.realertMin ?? MONITOR_DEFAULTS.realertMin,
     gpuLowPct: m.gpuLowPct ?? MONITOR_DEFAULTS.gpuLowPct,
     gpuLowFracOfCalib: m.gpuLowFracOfCalib ?? MONITOR_DEFAULTS.gpuLowFracOfCalib,
-    // The monitor's own threshold (default off). limits.maxVramPct is the calibration budget for sizing the model/KV fit
+    // The monitor's own threshold (default 98). limits.maxVramPct is the calibration budget for sizing the model/KV fit
     // (its anti-spill margin) and is no longer reused as an alert threshold.
     vramPct: m.vramPct ?? MONITOR_DEFAULTS.vramPct,
     crowdVramPct: m.crowdVramPct ?? MONITOR_DEFAULTS.crowdVramPct,
@@ -177,7 +176,7 @@ function runChecks(snap, o, base = {}) {
     }
   }
 
-  // vram-high: vramUsedMB / vramTotalMB * 100 > o.vramPct -> watch
+  // vram-high: vramUsedMB / vramTotalMB * 100 > o.vramPct -> act
   const vramUsedMB = snap?.vramUsedMB ?? null;
   const vramTotalMB = snap?.vramTotalMB ?? null;
   if (o.vramPct != null && vramUsedMB != null && vramTotalMB != null && vramTotalMB > 0) {
@@ -185,7 +184,7 @@ function runChecks(snap, o, base = {}) {
     if (vramPct > o.vramPct) {
       findings.push({
         key: 'vram-high',
-        sev: 'watch',
+        sev: 'act',
         title: 'VRAM usage above threshold',
         evidence: [
           `vramUsedMB: ${vramUsedMB}`,

@@ -408,5 +408,19 @@
     "autoLibrarian": true,
     "librarianMinPending": 40,
     "librarianMinGapMin": 15
+  },
+  "monitor": {
+    "unattendedAction": "none",
+    "vramPct": 98,
+    "crowdVramPct": 97,
+    "crowdTpsFrac": 0.5,
+    "throttleReasons": ["hw_slowdown", "sw_thermal", "hw_thermal", "hw_power_brake"],
+    "softThrottleReasons": ["sw_power_cap"]
+  },
+  "routing": {
+    "testPaths": ["tools/sims/", "test/", "qa-checks/"]
+  },
+  "park": {
+    "maxWaves": 6
   }
 }

@@ -237,7 +237,7 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
-| gui.autoOpen | true | boolean | lc start opens the dashboard in your browser once when it starts the model server (never in CI, tests or VMs). Same as --no-gui per run |
+| gui.autoOpen | true | boolean | `lc start` and `lc run` open the dashboard in your browser once when they start the model server (never in CI, tests or VMs; LC_NO_GUI=1 also blocks). Same as --no-gui per run |
 | power.serviceHours | 08:00-23:00 | string | Daily hours in this PC's local time. The drain period closes admission before the end. Use HH:MM-HH:MM or leave empty for all day |
 | power.drainMinutes | 10 | integer | Minutes before the end of service hours to stop accepting new work and let admitted work finish |
 | power.dailyActiveMinutes | 0 | integer | Shared across concurrent LC work on this PC. New work waits after the budget is reached. Zero means unlimited |

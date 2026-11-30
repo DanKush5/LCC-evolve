@@ -10,6 +10,7 @@ import * as v3 from './loopv3.mjs';
 import * as c3 from './chainv3.mjs';
 import * as v4 from './loopv4.mjs';
 import * as v5 from './loopv5.mjs';
+import { isParked } from './park.mjs';
 
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
@@ -24,7 +25,7 @@ export const cleanupProcess = c3.cleanupProcess;
 export function writerConfigV5(cfg, o3, o5) {
   const base = c3.writerConfig(cfg, o3);
   const roles = { ...base.roles };
-  for (const r of ['coder', 'fixer', 'tester']) if (roles[r]) roles[r] = { ...roles[r], prompt: 'prompts/coder-v5.md', think: o5.writerThink ?? true, temperature: o5.temperature, max_tokens: o5.writerMaxTokens };
+  for (const r of ['coder', 'fixer', 'tester']) if (roles[r]) roles[r] = { ...roles[r], prompt: process.env.LC_CODER_PROMPT || 'prompts/coder-v5.md', think: o5.writerThink ?? true, temperature: o5.temperature, max_tokens: o5.writerMaxTokens };
   return { ...base, _v5: true, roles, loopV5: o5, explore: { ...base.explore, maxCalls: o5.writerExploreCalls, graceReads: o5.graceReads, budgetNudge: o5.budgetNudge !== false, budgetNudgeFrac: o5.budgetNudgeFrac } };
 }
 
@@ -175,6 +176,7 @@ export function haikuCandidate(D, r, o5) {
   if (!['coder', 'fixer', 'tester'].includes(r.role)) return null;
   if (!(r.edits || []).length) return null; // a task without any draft has nothing to repair from
   if (r.v5.state === 'budget' || r.v5.state === 'claimed') return null;
+  if (isParked(path.dirname(r.task))) { markHaiku(D, r, { verdict: 'SKIP', note: 'parked wave: no checker pass while usage is low; the lead reviews the diff later' }); return null; }
   try { if (v5.haikuSkipped(D.parseTask(fs.readFileSync(r.task, 'utf8')).meta)) { markHaiku(D, r, { verdict: 'SKIP', note: 'front matter haiku: skip (lead settles it)' }); return null; } } catch {}
   let doneItems = 0; try { doneItems = v5.doneWhenItems(D.parseTask(fs.readFileSync(r.task, 'utf8')).body); } catch {}
   const rw = v5.needsRewrite(r, o5, doneItems);

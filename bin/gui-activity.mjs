@@ -9,7 +9,7 @@ import { resolveConfig } from './config.mjs';
 import { queueState, readDrain } from './coord.mjs';
 import { workerLocal } from './gui-fleet.mjs';
 import * as fleet from './fleet.mjs';
-import { decodeTpsFromLog, tailFile } from './monitor-probes.mjs';
+import { decodeTpsFromLog, totalDecodeTpsFromLog, tailFile } from './monitor-probes.mjs';
 import { createRecordReader, rememberWaves } from './gui-activity-records.mjs';
 
 const INTERVAL = 15_000;
@@ -42,9 +42,12 @@ function generationReader() {
     try {
       const stat = fs.statSync(file);
       if (!previous || previous.logAt !== stat.mtimeMs || previous.size !== stat.size) {
-        previous = { logAt: stat.mtimeMs, size: stat.size, tps: decodeTpsFromLog(tailFile(file, 128 * 1024), 5) };
+        const tail = tailFile(file, 128 * 1024);
+        // total over all slots (sum of each slot's recent rate); older per-completion mean only when the log has no slot timing lines
+        previous = { logAt: stat.mtimeMs, size: stat.size, tps: totalDecodeTpsFromLog(tail) ?? decodeTpsFromLog(tail, 5) };
       }
-      return { logAt: previous.logAt, tps: previous.tps };
+      // a log untouched for 20 s means nothing is decoding: show 0, not the last reading
+      return { logAt: previous.logAt, tps: Date.now() - previous.logAt > 20_000 ? 0 : previous.tps };
     } catch { previous = null; return { logAt: null, tps: null }; }
   };
 }

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as vmpool from './vmpool.mjs';
+import { claimPinned } from './park.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -399,7 +400,7 @@ export function boardPaths(root) {
 
 function liveClaims(board, ttlMin) {
   const keep = [], expired = [];
-  for (const c of board.claims) (Date.now() - Date.parse(c.lastSeen) > ttlMin * 60000 ? expired : keep).push(c);
+  for (const c of board.claims) (!claimPinned(c) && Date.now() - Date.parse(c.lastSeen) > ttlMin * 60000 ? expired : keep).push(c); // parked claims never expire (D50)
   return { keep, expired };
 }
 

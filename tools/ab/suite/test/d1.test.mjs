@@ -1,0 +1,5 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import { reportSales } from '../src/report-a.mjs'; import { reportCosts } from '../src/report-b.mjs'; import { reportMargin } from '../src/report-c.mjs'; import * as F from '../src/format.mjs';
+const rows = [{ name: 'north', sales: 1234.5, costs: 99.999, margin: 0.005 }, { name: 'a-very-long-name', sales: 0, costs: 1, margin: 2 }];
+test('behaviour unchanged', () => { assert.equal(reportSales(rows), 'Sales\nnorth     $1234.50\na-very-long-name$0.00'); assert.equal(reportCosts(rows), 'Costs\nnorth     $100.00\na-very-long-name$1.00'); assert.equal(reportMargin(rows), 'Margin\nnorth     $0.01\na-very-long-name$2.00'); });
+test('shared helpers', () => { assert.equal(F.pad('ab', 4), 'ab  '); assert.equal(F.money(2), '$2.00');
+  for (const f of ['a', 'b', 'c']) { const s = readFileSync(new URL('../src/report-' + f + '.mjs', import.meta.url), 'utf8'); assert.ok(!/function (pad|money)\b/.test(s), f + ' still defines a helper'); assert.ok(/format\.mjs/.test(s)); } });

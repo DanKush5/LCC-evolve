@@ -131,6 +131,32 @@ export function decodeTpsFromLog(text, n = 5) {
 }
 
 /**
+ * Total decode speed across all slots, from llama.cpp `slot print_timing` lines
+ * (`MM.SS.mmm.uuu I slot print_timing: id N | task T | n_gen = X, tg = A t/s, tg_3s = B t/s`).
+ * Takes each slot's newest line within windowMs of the newest line in the text and sums its tg_3s (the slot's rate over its
+ * last 3 s). Returns null when the text has no such lines (callers fall back to decodeTpsFromLog).
+ * @param {string} text - log text
+ * @param {number} [windowMs=6000]
+ */
+export function totalDecodeTpsFromLog(text, windowMs = 6000) {
+  const re = /^\s*(\d+)\.(\d+)\.(\d+)\.\d+\s.*?slot print_timing:\s*id\s*(\d+)\s*\|.*?tg_3s\s*=\s*(\d+(?:\.\d+)?)\s*t\/s/
+  const lines = text.split('\n')
+  const last = new Map()
+  let newest = null
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = lines[i].match(re)
+    if (!m) continue
+    const t = (+m[1] * 60 + +m[2]) * 1000 + +m[3]
+    if (newest === null) newest = t
+    const age = (newest - t + 3600000) % 3600000
+    if (age > windowMs) continue
+    if (!last.has(m[4])) last.set(m[4], parseFloat(m[5]))
+  }
+  if (!last.size) return null
+  return [...last.values()].reduce((a, b) => a + b, 0)
+}
+
+/**
  * Count log hits for context and KV issues
  * @param {string} text - log text
  * @returns {{ctxExceeded: number, kvAdmissionFailures: number}}

@@ -1,0 +1,3 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync, readdirSync } from 'node:fs'; import { formatMoney } from '../src/sweep/fmt.mjs'; import { show_a } from '../src/sweep/a.mjs'; import { show_e } from '../src/sweep/e.mjs';
+test('renamed, behaviour same', () => { assert.equal(formatMoney(2), '$2.00'); assert.equal(show_a(1), 'a:$1.00 / $2.00'); assert.equal(show_e(1.5), 'e:$1.50 / $3.00'); });
+test('no old name left', () => { for (const f of readdirSync(new URL('../src/sweep/', import.meta.url))) { const s = readFileSync(new URL('../src/sweep/' + f, import.meta.url), 'utf8'); assert.ok(!/\bfmt\b/.test(s.replace(/fmt\.mjs/g, '')), f + ' still uses fmt'); } });
