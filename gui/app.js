@@ -380,7 +380,7 @@ async function boot() {
   try { data = await api('GET', '/api/config'); }
   catch (e) { app.textContent = 'Failed to load config: ' + e.message; return; }
   try { models = await api('GET', '/api/models'); } catch (e) { models = null; }
-  if (data.firstRun) view='Setup';
+  view = data.firstRun ? 'Setup' : 'Activity';
   render();
 }
 

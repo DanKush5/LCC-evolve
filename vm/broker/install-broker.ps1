@@ -3,7 +3,13 @@
 Installs (or removes) the lc VM broker. Run ONCE in an elevated PowerShell (as the admin account), then reboot if
 it says so:
 
-  powershell -NoProfile -ExecutionPolicy Bypass -File <path>\vm\broker\install-broker.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File "<full path>\vm\broker\install-broker.ps1" [-WhatIf]
+
+It does not depend on the current directory (an elevated shell usually starts in C:\Windows\System32) or on PATH:
+everything is resolved from the script's own location. On a re-run -ClientUser, -NodeExe and -VmRoot default to the
+values of the existing install (the account that was granted access, the installed node.exe, the configured vmRoot).
+A first install needs them explicitly when they cannot be derived: -ClientUser <COMPUTER\user> (the normal account
+that runs Claude and lc, NOT the elevated admin account) and -NodeExe <full path to node.exe>.
 
 What it does:
   1. Enables Hyper-V if needed (reboot required afterwards).
@@ -25,9 +31,9 @@ Remove everything: add -Uninstall (and -RemoveVms to also delete all lc VMs and 
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-  [string]$ClientUser = "$env:COMPUTERNAME\$env:USERNAME",
-  [string]$NodeExe = '',
-  [string]$VmRoot = 'C:\lc-vms',
+  [string]$ClientUser = '',      # '' = the existing install's client user (first install: required)
+  [string]$NodeExe = '',         # '' = the installed node.exe (first install: required)
+  [string]$VmRoot = '',          # '' = the existing install's vmRoot, else C:\lc-vms
   [int]$MemoryMB = 0,            # 0 = keep the config.json value
   [double]$CpuShare = 0,
   [double]$MaxTotalShare = 0,
@@ -42,7 +48,8 @@ $ErrorActionPreference = 'Stop'
 $Root = 'C:\ProgramData\lc-vmbroker'
 $Svc = 'lcvmsvc'
 $TaskName = 'lc-vmbroker'
-$Src = Split-Path -Parent $PSScriptRoot          # $LcHome\vm
+$Src = Split-Path -Parent $PSScriptRoot          # $LcHome\vm (never the current directory)
+$UsageCmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
 $SID_SYSTEM = 'S-1-5-18'; $SID_ADMINS = 'S-1-5-32-544'; $SID_HVADMINS = 'S-1-5-32-578'
 
 function Sid([string]$account) { (New-Object Security.Principal.NTAccount $account).Translate([Security.Principal.SecurityIdentifier]).Value }
@@ -81,10 +88,21 @@ function Stop-Broker {
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
-# Warn if running as the Administrator account
-if ($env:USERNAME -eq 'Administrator') {
-  Write-Warning "Running as 'Administrator' is insecure. Please run as a different admin account or pass -ClientUser explicitly."
+# Defaults from the existing install (read-only; nothing is changed here).
+$prevCfg = $null
+try { $prevCfg = Get-Content -Raw -LiteralPath "$Root\app\broker\config.json" -ErrorAction Stop | ConvertFrom-Json } catch { $prevCfg = $null }
+$prevNode = "$Root\app\node.exe"
+function Get-PrevClientUser {
+  # the one principal on the installed client\ folder that is neither SYSTEM, Administrators nor the service account
+  try {
+    $acl = Get-Acl -LiteralPath "$Root\client" -ErrorAction Stop
+    $names = @($acl.Access | ForEach-Object { $_.IdentityReference.Value } |
+      Where-Object { $_ -and $_ -notmatch '^(NT AUTHORITY\\SYSTEM|BUILTIN\\Administrators)$' -and $_ -notmatch "\\$Svc$" } | Select-Object -Unique)
+    if ($names.Count -eq 1) { return $names[0] }
+  } catch {}
+  return ''
 }
+if (-not $VmRoot) { $VmRoot = if ($prevCfg -and $prevCfg.vmRoot) { ([string]$prevCfg.vmRoot).Replace('/', '\') } else { 'C:\lc-vms' } }
 
 # ---------------------------------------------------------------- uninstall
 if ($Uninstall) {
@@ -109,17 +127,42 @@ if ($Uninstall) {
 }
 
 # ---------------------------------------------------------------- install
-# Resolve NodeExe if not provided (read-only checks before anything is changed)
+# Resolve ClientUser and NodeExe (read-only checks before anything is changed)
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+if ([string]::IsNullOrEmpty($ClientUser)) {
+  $ClientUser = Get-PrevClientUser
+  if (-not $ClientUser) {
+    throw "-ClientUser is required on a first install: the normal account that runs Claude and lc (not the elevated admin '$me'). Run:`n  $UsageCmd -ClientUser <COMPUTER\user> -NodeExe <full path to node.exe> -WhatIf"
+  }
+  "client user (from the existing install): $ClientUser"
+} elseif ($ClientUser -notmatch '\\' -and $ClientUser -notmatch '@') { $ClientUser = "$env:COMPUTERNAME\$ClientUser" }
+if (-not $PSBoundParameters.ContainsKey('ClientUser') -and $ClientUser -ieq $me) {
+  throw "refusing the elevated admin account '$me' as the client user (it would keep Hyper-V rights). Pass -ClientUser <COMPUTER\user> explicitly:`n  $UsageCmd -ClientUser <COMPUTER\user> -WhatIf"
+}
+if ($ClientUser -ieq "$env:COMPUTERNAME\$Svc") { throw "-ClientUser must not be the service account $Svc" }
 if ([string]::IsNullOrEmpty($NodeExe)) {
-  $cmd = Get-Command node -ErrorAction SilentlyContinue
-  if (-not $cmd) { throw "node.exe not found; install it first (winget install OpenJS.NodeJS.LTS) or pass -NodeExe <path>" }
-  $NodeExe = $cmd.Source
+  # prefer a node.exe OUTSIDE $Root (step 4 wipes $Root); fall back to the installed one (it is staged to a temp copy first)
+  $cmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Where-Object { $_.Source -and -not $_.Source.StartsWith("$Root\", [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+  if ($cmd) { $NodeExe = $cmd.Source; "node.exe (from PATH): $NodeExe" }
+  elseif (Test-Path -LiteralPath $prevNode -PathType Leaf) { $NodeExe = $prevNode; "node.exe (from the existing install): $NodeExe" }
+  else { throw "node.exe not found (it is not on PATH in this shell). Run:`n  $UsageCmd -ClientUser $ClientUser -NodeExe <full path to node.exe> -WhatIf" }
 }
 $clientSid = Sid $ClientUser                      # throws if the user does not exist
 foreach ($f in @($NodeExe, "$Src\vm.mjs", "$Src\vm-base.ps1", "$Src\broker\broker.mjs", "$Src\broker\ops.ps1", "$Src\broker\config.json")) {
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "missing: $f" }
 }
 if (-not $PSCmdlet.ShouldProcess($Root, 'install the lc VM broker (accounts, Hyper-V rights, files, task)')) { return }
+
+# Stage EVERY source file into a temp dir outside $Root before any destructive step (step 4 wipes $Root, which may hold $NodeExe).
+$Stage = Join-Path ([IO.Path]::GetTempPath()) ('lc-broker-stage-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force "$Stage\broker" | Out-Null
+Copy-Item -LiteralPath $NodeExe -Destination "$Stage\node.exe" -ErrorAction Stop
+Copy-Item -LiteralPath "$Src\vm.mjs", "$Src\vm-base.ps1" -Destination "$Stage\" -ErrorAction Stop
+Copy-Item -LiteralPath "$Src\broker\broker.mjs", "$Src\broker\ops.ps1", "$Src\broker\config.json" -Destination "$Stage\broker\" -ErrorAction Stop
+& "$Stage\node.exe" --version | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "node.exe does not run on its own; pass -NodeExe <path to a standalone node.exe>" }
+$RecoverCmd = "$UsageCmd -ClientUser $ClientUser -NodeExe `"$Stage\node.exe`" -VmRoot $VmRoot"
+"staged sources in $Stage"
 
 # 1. Hyper-V
 $needReboot = $false
@@ -167,13 +210,20 @@ if (-not ($members | Where-Object { $_.SID.Value -eq $svcSid })) { Add-LocalGrou
 # 4. Broker folder (fresh every install, so nothing pre-created by another user survives), EXCEPT data\ (the VM
 # login; only SYSTEM, Administrators and lcvmsvc could ever write there) unless the account was reset.
 Stop-Broker
-if (Test-Path -LiteralPath $Root) {
-  Get-ChildItem -LiteralPath $Root -Force | Where-Object { -not ($keepAccount -and $_.Name -eq 'data') } | Remove-Item -Recurse -Force
+try {
+  if (Test-Path -LiteralPath $Root) {
+    Get-ChildItem -LiteralPath $Root -Force | Where-Object { -not ($keepAccount -and $_.Name -eq 'data') } | Remove-Item -Recurse -Force
+  }
+  foreach ($d in @('', '\app', '\app\broker', '\data', '\work', '\log', '\client')) { New-Item -ItemType Directory -Force "$Root$d" | Out-Null }
+  Copy-Item -LiteralPath "$Stage\node.exe" -Destination "$Root\app\node.exe" -ErrorAction Stop
+  Copy-Item -LiteralPath "$Stage\vm.mjs", "$Stage\vm-base.ps1" -Destination "$Root\app\" -ErrorAction Stop
+  Copy-Item -LiteralPath "$Stage\broker\broker.mjs", "$Stage\broker\ops.ps1", "$Stage\broker\config.json" -Destination "$Root\app\broker\" -ErrorAction Stop
+} catch {
+  Write-Warning "install failed after the broker folder was cleared: $($_.Exception.Message)"
+  Write-Warning "recover by re-running (the staged files are kept): $RecoverCmd"
+  throw
 }
-foreach ($d in @('', '\app', '\app\broker', '\data', '\work', '\log', '\client')) { New-Item -ItemType Directory -Force "$Root$d" | Out-Null }
-Copy-Item -LiteralPath $NodeExe -Destination "$Root\app\node.exe"
-Copy-Item -LiteralPath "$Src\vm.mjs", "$Src\vm-base.ps1" -Destination "$Root\app\"
-Copy-Item -LiteralPath "$Src\broker\broker.mjs", "$Src\broker\ops.ps1", "$Src\broker\config.json" -Destination "$Root\app\broker\"
+Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 # install parameters override the broker limits (0 = keep the shipped value); the broker reads only this admin-owned copy
 $bc = Get-Content -Raw "$Root\app\broker\config.json" | ConvertFrom-Json
 if ($MemoryMB -gt 0) { $bc.memoryMB = $MemoryMB }

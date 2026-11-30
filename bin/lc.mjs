@@ -20,6 +20,7 @@ import * as kit from './testkit.mjs';
 import * as vmm from '../vm/vm.mjs';
 import * as vmb from '../vm/broker-client.mjs';
 import * as vmpool from './vmpool.mjs';
+import * as lcstats from './stats.mjs';
 import * as bt from './browsertools.mjs';
 import * as rt from './redteam.mjs';
 import * as qa from './qa.mjs'; // QA cards, findings ledger, lc qa
@@ -974,7 +975,8 @@ export function auditAgent(root, board, agent) {
   const since = claims.length ? Math.min(...claims.map(c => Date.parse(c.since))) : null;
   const minutes = since ? Math.round((Date.now() - since) / 60000) : 0;
   const share = lcTotal + handTotal ? handTotal / (lcTotal + handTotal) : 0;
-  return { agent, run: led.run || 0, applied: led.applied || 0, lcLines: lcTotal, claudePatchLines: claudeTotal, handLines: handTotal, handShare: share, minutesSinceClaim: minutes, rows };
+  const warnings = (led.applied || 0) > (led.run || 0) ? [`APPLIED ${led.applied} > RUN ${led.run || 0} (ledger inconsistent: applied must be <= run)`] : [];
+  return { agent, warnings, run: led.run || 0, applied: led.applied || 0, lcLines: lcTotal, claudePatchLines: claudeTotal, handLines: handTotal, handShare: share, minutesSinceClaim: minutes, rows };
 }
 
 // ---------- automatic local review ----------
@@ -2452,8 +2454,10 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
   const { meta } = parseTask(fs.readFileSync(taskFile, 'utf8'));
   const agent = agentFlag || meta.agent || process.env.LC_AGENT || 'main';
   const opts = coordOpts(cfg);
+  const baseCap = opts.cap;
   if (cfg._v3) opts.cap = v3.v3Opts(cfg).maxWriters; // loop v3: ~4 writers machine-wide (throughput is flat from 2-8 tasks)
   if (cfg._v4 && cfg.loopV4?.maxWriters) opts.cap = cfg.loopV4.maxWriters; // loop v4: own cap when configured, else the v3 one
+  if (cfg._v5) opts.cap = c5.writerCap(cfg, baseCap); // loop v5: coordination.maxActiveTasks unless loopV5.maxWriters is set
   const name = path.basename(taskFile).replace(/\.md$/, '');
   if (meta.allow.length && !ropts.noClaims) {
     let claims;
@@ -2471,7 +2475,7 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
     return hold;
   };
   const takeSlot = () => coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root, dir: path.dirname(taskFile), ...(RUN_FILL || String(meta.priority || '').toLowerCase() === 'fill' ? { prio: 'fill' } : {}), ...(ropts.chain ? { chain: ropts.chain } : {}), ...(meta.role === 'browsertest' ? (isPoolReq(meta) ? { kind: 'browser', pool: true, poolKey: depsKey(root) } : { kind: 'browser', ...(meta.vm ? { vm: String(meta.vm) } : {}) }) : {}) },
-    w => { console.log(`  ${name}: queued at position ${w.position} (${w.running}/${opts.cap} running), est. wait ~${w.waitSec}s${w.hold ? `; DRAIN HOLD (${w.hold}): starts when it is released` : ''}`); });
+    w => { console.log(`  ${name}: queued at position ${w.position} (${w.running}/${opts.cap} running), est. wait ~${w.waitSec}s${w.reason ? `; waiting for: ${w.reason}` : ''}${w.hold ? `; DRAIN HOLD (${w.hold}): starts when it is released` : ''}`); });
   let slot, lease;
   for (;;) {
     slot = await takeSlot();
@@ -2481,6 +2485,7 @@ async function runTask(cfg, taskFile, root, agentFlag, ropts = {}) {
     if (!lease.denied) break;
     await coord.releaseSlot(HOME, slot); // crossed a boundary after admission
   }
+  try { const se = coord.slotEntry(HOME, slot); if (se) TASK_INFO.set(path.resolve(taskFile), { agent: se.agent, kind: se.kind === 'browser' ? 'browser' : undefined, queueSec: (Date.parse(se.started) - Date.parse(se.enq)) / 1000 }); } catch {}
   const redraw = () => coord.updateBoard(ropts.boardRoot || root, HOME, opts, () => {}).catch(() => {});
   try {
     await redraw();
@@ -2955,7 +2960,16 @@ ${served}
 
 let ARCH_CFG = {};
 export function setArchCfg(c) { ARCH_CFG = c; }
-function save(p, obj) { fs.writeFileSync(p.result, JSON.stringify(obj, null, 2)); arch.archiveTask(HOME, ARCH_CFG, p.result, obj); return obj; }
+// Child command lines of `lc run w1 w2 --chain [--detach]` (pure): one `run <wave> <the other flags>` per wave, in order; --chain is dropped,
+// --detach (and every other flag) is passed through, so detached waves are all submitted before the parent exits.
+export function chainPlan(argvAfterNode, waves) {
+  const rest = argvAfterNode.slice();
+  const drop = a => { const i = rest.indexOf(a); if (i >= 0) { rest.splice(i, 1); return true; } return false; };
+  drop('run'); drop('--chain'); for (const w of waves) drop(w);
+  return { detach: rest.includes('--detach'), children: waves.map(w => ({ wave: w, argv: ['run', w, ...rest] })) };
+}
+const TASK_INFO = new Map(); // task file -> { agent, kind, queueSec } from its queue ticket (for state/task-log.jsonl)
+function save(p, obj) { fs.writeFileSync(p.result, JSON.stringify(obj, null, 2)); arch.archiveTask(HOME, ARCH_CFG, p.result, obj); try { if (obj && obj.task && obj.status && !process.env.NODE_TEST_CONTEXT && process.env.LC_STATS !== 'off') lcstats.appendJsonl(lcstats.logFiles(HOME).tasks, lcstats.taskRecord(obj, TASK_INFO.get(path.resolve(String(obj.task))) || {})); } catch {} return obj; }
 
 export function v3Line(name, r, applied) {
   const h = r.v3.haiku || {}, tok = (h.input || 0) + (h.cacheRead || 0) + (h.cacheWrite || 0) + (h.output || 0);
@@ -3449,7 +3463,7 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
   }
   const log = m => { try { fs.appendFileSync(f.log, `${new Date().toISOString()} ${m}\n`); } catch {} };
   const h = pw.startHelper(), cpu = pw.cpuSampler();
-  let lastTaskAt = Date.now() - head, lastCpuBusyAt = once ? 0 : Date.now() - head, lastGpuBusyAt = once ? 0 : Date.now() - head, held = false, lastBlock = '', lastSig = null, lastRecycleAt = 0, lastVmIdleCheck = 0, lastPoolAt = 0;
+  let lastTaskAt = Date.now() - head, lastCpuBusyAt = once ? 0 : Date.now() - head, lastGpuBusyAt = once ? 0 : Date.now() - head, held = false, lastBlock = '', lastSig = null, lastRecycleAt = 0, lastVmIdleCheck = 0, lastPoolAt = 0, lastSampleAt = 0, prevSample = null;
   const vmSeenAt = new Map();
   let lastHealthAt = 0, lowGpuTicks = 0, lastBusySig = null, busySince = Date.now(), stallSince = 0;
   const issues = {};
@@ -3498,6 +3512,11 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
         }
         // VM pool: close idle pool VMs even when no task is polling (cheap: state file; a tick only when pool VMs exist)
         if (!dry && now - lastPoolAt > 60000) { lastPoolAt = now; if (Object.keys(vmpool.readState(HOME).vms).length) poolKick(cfg); }
+        // 30 s server sample for lc stats (state/server-log.jsonl): queue + KV + generation rate, no new daemon
+        if (!dry && serverUp && now - lastSampleAt >= lcstats.SAMPLE_SEC * 1000 - 2000) {
+          lastSampleAt = now;
+          try { const co = coordOpts(cfg), qs = coord.queueState(HOME, co.maxAgeMs); prevSample = lcstats.makeSample({ entries: qs.entries, cap: co.cap, admit: co.admit, drain: coord.readDrain(HOME), pst: vmpool.readState(HOME), metrics: await lcstats.fetchMetrics(cfg), busy: act ? act.busyCount : undefined, prev: prevSample, now }); lcstats.appendJsonl(lcstats.logFiles(HOME).server, prevSample); } catch {}
+        }
         // GPU underuse while tasks run (model on the CPU, misconfigured server)
         if (serverUp && tasks >= 2 && gpuPct != null && gpuPct < 30) lowGpuTicks++; else if (gpuPct != null && gpuPct >= 50) lowGpuTicks = 0;
         set('gpu', lowGpuTicks >= 3 ? `GPU ${gpuPct}% while ${tasks} tasks run (${lowGpuTicks} checks): model may be on the CPU or the server misconfigured` : '');
@@ -3673,6 +3692,7 @@ const USAGE = `lc: local coding worker
   lc calibrate [--quick] [--minutes N]   tune server settings (parallel, ctx, batch, KV cache, threads) for this GPU/RAM; or use lc gui
   lc gui | lc ui [--no-open] [--detach] [--shortcut]   persistent live activity, availability, settings and calibration in the browser (local only)
   lc setup skills                   render the harness skill files (setup.ps1 does the rest of the setup)
+  lc stats [--since 2h] [--by agent|role|kind] [--json]   utilisation (busy-slot share, tok/s), idle gaps by cause (no tickets / VM wait / KV / writer cap), pass/fail rates per task kind, Claude $ per landed local line (from state/task-log.jsonl + state/server-log.jsonl)
   lc load [--json]                    machine-wide queue: running / queued / wait; per agent in flight + "LOW" flag for <2 in flight + idle slots (manager view; leads never check load)
   lc run ... --review               after the wave, two local reviewers (spec + bugs lenses) check every staged diff
   lc digest <wave>                  one screen: status, review verdicts, high/medium findings, which diffs to READ FULLY
@@ -3752,7 +3772,7 @@ Tasks live under <project>/.lc/ (auto-excluded from git).`;
 
 async function main(argv) {
   // Flags that take a value consume the next argument; everything else that is not --x is positional.
-  const VALUE_FLAGS = new Set(['session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept', 'until']);
+  const VALUE_FLAGS = new Set(['session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept', 'until', 'by']);
   for (const f of ['on', 'pull']) VALUE_FLAGS.add(f); // fleet-hooks
   const dd = argv.indexOf('--');
   const tail = dd >= 0 ? argv.slice(dd + 1) : [];
@@ -3857,8 +3877,8 @@ async function main(argv) {
     if (sub === 'release') { const had = usg.readHold(HOME); usg.clearHold(HOME); console.log(had ? 'usage hold released' : 'no usage hold was set'); return 0; }
     if (sub) { console.log('usage: lc usage [--json] | lc usage hold --until <time> [--note T] | lc usage release'); return 2; }
     const g = usg.gauge(rec, uo), h = usg.activeHold(HOME, uo);
-    if (flag('json')) { console.log(JSON.stringify({ ...g, hold: h }, null, 2)); return 0; }
-    console.log(usg.gaugeLine(g));
+    if (flag('json')) { console.log(JSON.stringify({ ...g, source: usg.usageFiles(HOME).state, hold: h }, null, 2)); return 0; }
+    console.log(usg.gaugeLine(g, usg.usageFiles(HOME).state));
     if (h) console.log(`usage hold ACTIVE (${h.source}) until ${new Date(h.until).toLocaleString()}${h.note ? ': ' + h.note : ''}: the idle watcher will not sleep the PC`);
     if (g.tier === 'hold') console.log('rule: write the HANDOFF resume point, record lead IDs in .lc/<job>/MANAGER.md, then lc usage hold --until resets and end the turn');
     return 0;
@@ -3921,15 +3941,18 @@ async function main(argv) {
     else if (!(await isUp(cfg)) && (cfg.autoStart === false || !(await startServer(cfg, true)))) { await health(cfg, false); return 1; }
     if (flag('chain') && args.length > 1) {
       // run several dependency-free waves back to back in ONE process (one background command, one wake-up)
-      const rest = process.argv.slice(2).filter(a => a !== 'run' && a !== '--chain' && !args.includes(a));
-      const codes = [];
-      for (const w of args) {
-        console.log('=== chain: ' + w);
-        const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'run', w, ...rest], { stdio: 'inherit' });
-        codes.push(`${path.basename(w)}=${r.status}`);
+      // --chain --detach: every wave is handed to its OWN detached runner (marker + log in the wave folder) before this command returns, so
+      // all tickets are queued while the lead is between turns (lead think time cannot idle the server); `lc wait <w1> <w2> --settle` collects.
+      const plan = chainPlan(process.argv.slice(2), args);
+      const codes = [], detached = plan.detach;
+      for (const c of plan.children) {
+        console.log('=== chain: ' + c.wave);
+        const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...c.argv], { stdio: 'inherit' });
+        codes.push(`${path.basename(c.wave)}=${r.status}`);
         if (r.status === 1) break; // hard error (server down, no tasks): later waves would fail the same way
       }
-      console.log('CHAIN DONE: ' + codes.join(', '));
+      if (detached) console.log(`CHAIN SUBMITTED: ${codes.join(', ')}; all waves are queued in the background. collect with: lc wait ${args.map(w => path.relative(process.cwd(), path.resolve(w)).split(path.sep).join('/') || '.').join(' ')} --settle`);
+      else console.log('CHAIN DONE: ' + codes.join(', '));
       return codes.some(c => !c.endsWith('=0')) ? 2 : 0;
     }
     RUN_FILL = !!flag('fill');
@@ -4729,8 +4752,9 @@ async function main(argv) {
       const flags = [];
       if (r.run === 0 && r.minutesSinceClaim >= idleMin) flags.push(`NO LOCAL TASKS ${r.minutesSinceClaim} min after claiming`);
       if (r.handLines > glue && r.handShare > warnShare) flags.push(`HAND-WRITTEN ${Math.round(r.handShare * 100)}% (> ${Math.round(warnShare * 100)}%)`);
+      flags.push(...r.warnings);
       if (flags.length) warn = true;
-      out.push(r);
+      out.push({ ...r, warnings: flags });
       if (!flag('json')) {
         console.log(`${a}: lc tasks run ${r.run}, applied ${r.applied} | lines via local model ~${r.lcLines} | claude triage patches ~${r.claudePatchLines || 0} | hand-written ~${r.handLines} (${Math.round(r.handShare * 100)}%)${flags.length ? '  !! ' + flags.join('; ') : ''}`);
         for (const row of r.rows.filter(x => x.hand > 0)) console.log(`    hand: ${row.rel} ~${row.hand} lines`);
@@ -4741,6 +4765,7 @@ async function main(argv) {
     if (!agents.length) console.log('no agents on this workboard');
     return warn ? 5 : 0;
   }
+  if (cmd === 'stats') return lcstats.statsCli({ home: HOME, flag, cap: coordOpts(cfg).cap });
   if (cmd === 'load') {
     const l = coord.loadSummary(HOME, coordOpts(cfg));
     const hl = healthLine();

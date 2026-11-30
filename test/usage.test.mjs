@@ -54,3 +54,16 @@ test('statusline script writes the state file atomically and prints a gauge; sur
   assert.equal(ok.status, 0); assert.match(ok.stdout, /5h:12%/);
   assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).five_hour.pct, 12);
 });
+
+import { gaugeLine } from '../bin/usage.mjs';
+test('failed, stale and reset reads print unknown (never 0) with reset time and source', () => {
+  const rec = { ts: now, five_hour: { pct: 0, resetsAt: now + 3600000 }, seven_day: { pct: 0, resetsAt: null } };
+  const stale = gauge(rec, O, now + 20 * 60000);
+  assert.equal(stale.tier, 'unknown');
+  const line = gaugeLine(stale, 'state/claude-usage.json');
+  assert.match(line, /^5h unknown/); assert.match(line, /7d unknown/); assert.match(line, /resets/); assert.match(line, /state\/claude-usage\.json/);
+  assert.doesNotMatch(line, /^5h 0%/);
+  const none = gaugeLine(gauge(null, O, now), 'state/claude-usage.json');
+  assert.match(none, /^unknown/); assert.match(none, /source: state\/claude-usage\.json/);
+  assert.match(gaugeLine(gauge({ ...rec, five_hour: { pct: 40, resetsAt: now + 3600000 } }, O, now), 'f'), /^5h 40% resets .*source f/);
+});

@@ -50,3 +50,13 @@ test('workboard flags an agent with claims but no local tasks', async () => {
   const md = fs.readFileSync(coord.boardPaths(root).md, 'utf8');
   assert.match(md, /\| lead-lazy \| 0 \| 0 \| 0 \| 1[12] min \| NO LOCAL TASKS after 1[12] min \|/);
 });
+
+test('audit warns when applied exceeds run and keeps per-file hand rows', () => {
+  const root = tmp();
+  const board = { claims: [], ledger: { 'lead-y': { run: 1, applied: 2, lc: {} } } };
+  const r = auditAgent(root, board, 'lead-y');
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /applied must be <= run/);
+  const ok = auditAgent(root, { claims: [], ledger: { 'lead-y': { run: 2, applied: 2, lc: {} } } }, 'lead-y');
+  assert.deepEqual(ok.warnings, []);
+});

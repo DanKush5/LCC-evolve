@@ -24,12 +24,29 @@ export const cleanupProcess = c3.cleanupProcess;
 export function writerConfigV5(cfg, o3, o5) {
   const base = c3.writerConfig(cfg, o3);
   const roles = { ...base.roles };
-  for (const r of ['coder', 'fixer', 'tester']) if (roles[r]) roles[r] = { ...roles[r], prompt: 'prompts/coder-v5.md', think: true, temperature: o5.temperature, max_tokens: o5.writerMaxTokens };
+  for (const r of ['coder', 'fixer', 'tester']) if (roles[r]) roles[r] = { ...roles[r], prompt: 'prompts/coder-v5.md', think: o5.writerThink ?? true, temperature: o5.temperature, max_tokens: o5.writerMaxTokens };
   return { ...base, _v5: true, roles, loopV5: o5, explore: { ...base.explore, maxCalls: o5.writerExploreCalls, graceReads: o5.graceReads, budgetNudge: o5.budgetNudge !== false, budgetNudgeFrac: o5.budgetNudgeFrac } };
 }
 
 // ---------- staging (shared by the chain and the group pass) ----------
 // info: { files (scratchState files), outside, status ('OK'|'ESCALATE'|...), note, checks, v5 (extra), tokens, seconds, writerSeconds, writer (result of the writer call), log, haiku (usage) }
+// Instrumentation only (brief 260): one row per staged result in state/loopv5-log.jsonl, same fields as the v4 log. A task that goes
+// through the Haiku group pass has two rows (stage 'writer', then 'haiku'); the last row per task+wave is the final one.
+export function logLoopRow(home, res, ctx) {
+  if (!home) return;
+  try {
+    const v5i = res.v5 || {}, h = v5i.haiku;
+    const row = {
+      t: new Date().toISOString(), task: path.basename(String(res.task || ctx.task || ''), '.md'), wave: ctx.wave, root: ctx.root, agent: ctx.agent || '', role: ctx.role || '',
+      stage: h ? 'haiku' : 'writer', status: res.status, rounds: 1 + (v5i.fixRounds || 0), fixRounds: v5i.fixRounds || 0,
+      haikuCalls: res.v3?.haiku?.calls || 0, haikuWhy: h ? [h.auto || h.verdict].concat(h.edited ? ['edited'] : []).filter(Boolean) : [],
+      seconds: res.seconds, add: res.add, del: res.del, haikuCost: res.v3?.haiku?.cost || 0, state: v5i.state || '',
+    };
+    fs.mkdirSync(path.join(home, 'state'), { recursive: true });
+    fs.appendFileSync(path.join(home, 'state', 'loopv5-log.jsonl'), JSON.stringify(row) + '\n');
+  } catch {}
+}
+
 export function stage(D, taskFile, root, agent, meta, commands, info) {
   const p = D.paths(taskFile);
   const name = path.basename(taskFile).replace(/\.md$/, '');
@@ -70,6 +87,7 @@ export function stage(D, taskFile, root, agent, meta, commands, info) {
     v5: { draft: files.length > 0, ...info.v5, ...(info.compact?.n ? { compact: info.compact } : {}) },
   };
   D.save(p, res);
+  logLoopRow(info.home, res, { task: taskFile, wave: path.basename(path.dirname(taskFile)), root, agent, role: meta.role });
   return res;
 }
 
@@ -92,7 +110,7 @@ export async function runChain(D, cfg, taskFile, root, agent, P, opts = {}) {
   const log = [], lt = { tokens: 0, seconds: 0, calls: 0, compact: { n: 0, saved: 0, pressure: 0 } };
   const addL = r => { if (r) { lt.tokens += r.tokens || 0; lt.seconds += r.seconds || 0; lt.calls++; lt.compact.n += r.compactions || 0; lt.compact.saved += r.compactTokensSaved || 0; lt.compact.pressure += r.pressureCompactions || 0; } };
   const brief = v3.briefSummary(meta, body, { commands });
-  const finish = (info) => stage(D, taskFile, root, agent, meta, commands, { tokens: lt.tokens, seconds: (Date.now() - t0) / 1000, writerSeconds: lt.seconds, writerCalls: lt.calls, compact: lt.compact, log, ...info });
+  const finish = (info) => stage(D, taskFile, root, agent, meta, commands, { home: P.home, tokens: lt.tokens, seconds: (Date.now() - t0) / 1000, writerSeconds: lt.seconds, writerCalls: lt.calls, compact: lt.compact, log, ...info });
 
   const ab = v4.attemptBudget(meta, opts.history, { ...v4.V4_DEFAULTS, maxAttempts: o5.maxAttempts });
   if (ab.exhausted) return finish({ status: 'ESCALATE', note: v4.budgetNote(ab), v5: { fixRounds: 0, state: 'budget' } });
@@ -271,7 +289,7 @@ async function onePass(D, cfg, P, batch, gid, root, agent, log) {
       const hshare = { calls: +share.toFixed(3), turns: +(hz.turns * share).toFixed(2), cost: +(hz.cost * share).toFixed(5), ...Object.fromEntries(Object.entries(hz.usage).map(([k, x]) => [k, Math.round(x * share)])) };
       const prevV5 = b.r.v5 || {};
       const upd = stage(D, b.r.task, root, agent, meta, commands, {
-        files, status, note, checks: ck, tokens: b.r.tokens, seconds: b.r.seconds, writerSeconds: b.r.writerSeconds, writerCalls: b.r.v3?.writerCalls, log: [...(b.r.v3?.log || []), `haiku group ${gid}: ${v.result}${edited ? ' (edited)' : ''}`],
+        home: P.home, files, status, note, checks: ck, tokens: b.r.tokens, seconds: b.r.seconds, writerSeconds: b.r.writerSeconds, writerCalls: b.r.v3?.writerCalls, log: [...(b.r.v3?.log || []), `haiku group ${gid}: ${v.result}${edited ? ' (edited)' : ''}`],
         writer: { tps: b.r.tps, toolCalls: b.r.toolCalls, filesRead: b.r.filesRead, explore: b.r.explore, think: b.r.think }, form: b.r.v3?.form, hz: { calls: hshare.calls, turns: hshare.turns, cost: hshare.cost, usage: Object.fromEntries(Object.entries(hshare).filter(([k]) => ['input', 'cacheRead', 'cacheWrite', 'output'].includes(k))) },
         v5: { ...prevV5, haiku: { verdict: v.result, note: v.note, group: gid, edited, startedAt, endedAt, turns: hz.turns, ...(h.capped ? { capped: h.capped } : {}), stray: stray.length ? stray.slice(0, 5) : undefined }, state: status === 'OK' ? 'settled' : 'unsettled' },
       });
@@ -281,3 +299,6 @@ async function onePass(D, cfg, P, batch, gid, root, agent, log) {
 }
 const readText = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const loadGroupSkill = D => (D.loadGroupSkill ? D.loadGroupSkill() : D.loadSkill ? D.loadSkill() : '');
+
+// Machine-wide writer cap of a v5 run: coordination.maxActiveTasks (the caller's base cap) unless loopV5.maxWriters is set. v5 cfgs inherit _v3, whose cap (4) must not apply.
+export const writerCap = (cfg, baseCap) => (cfg?.loopV5?.maxWriters > 0 ? cfg.loopV5.maxWriters : baseCap);

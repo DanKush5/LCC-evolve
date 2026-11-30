@@ -5,6 +5,13 @@
 param([switch]$NoHarness, [Parameter(ValueFromRemainingArguments = $true)] $HarnessArgs)
 $ErrorActionPreference = 'Stop'
 $lc = Join-Path $PSScriptRoot 'bin\lc.cmd'      # finds node by itself (PATH, Program Files, state\node-path.txt)
+# node and the harness CLI (claude/codex) often live in the same prefix (a conda env, an nvm folder): make that prefix reachable
+# from a plain terminal when the CLI is not on PATH yet. node-path.txt holds the full path of node (written by setup.ps1).
+$np = Join-Path $PSScriptRoot 'state\node-path.txt'
+if (-not (Get-Command claude -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $np)) {
+  $nodeDir = Split-Path -Parent ((Get-Content -Raw $np).Trim())
+  if ($nodeDir -and (Test-Path -LiteralPath $nodeDir)) { $env:Path = "$nodeDir;$nodeDir\Scripts;$env:Path" }
+}
 
 & $lc start
 if ($LASTEXITCODE -ne 0) { throw 'local model server failed to start (see logs\server.log; run: lc health)' }

@@ -1,0 +1,10 @@
+{
+  "name": "google",
+  "label": "Google account (Antigravity CLI)",
+  "harness": "agy",
+  "agents": {
+    "architect": "gemini-4-hydrogen",
+    "lead": "gemini-3.8-flash",
+    "checker": "gemini-3.5-flash-lite"
+  }
+}

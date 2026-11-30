@@ -8,7 +8,11 @@ Options:
   -Unattended       no questions, take the defaults (profile anthropic, best model for your GPU; installs nothing
                     that needs consent: winget/CLI installs, Claude/Codex settings merge are asked with their default)
   -WhatIf           print the plan, change nothing, download nothing
-  -Profile <name>   single | worker | orchestrator (legacy provider names anthropic and openai also work)          -Model <id>   a key of config\models.json
+  -Profile <name>   single | worker | orchestrator (legacy provider names anthropic, openai, and google also work)          -Model <id>   a key of config\models.json
+  -Step <names>     run only these steps (same names as -Skip), e.g. -Profile single -Step Install
+  -ClaudeMd yes|no  write the marked manager-tier block into ~/.claude/CLAUDE.md (default: ask; unattended: no)
+  -StatusLine yes|no  add the usage-gauge status line to ~/.claude/settings.json (single role; default: ask; unattended: no)
+  -Force            replace a skill folder or agent file you changed yourself (a backup is kept)
   -Uninstall [-Purge]   remove PATH entry, rendered skills, settings added by setup; -Purge also user.json/models/runtime
 Every step is idempotent: re-run the script any time (see docs\SETUP.md).
 #>
@@ -20,7 +24,11 @@ param(
   [string]$Profile = '',
   [string]$Model = '',
   [switch]$Uninstall,
-  [switch]$Purge
+  [switch]$Purge,
+  [string[]]$Step = @(),
+  [ValidateSet('', 'yes', 'no')][string]$ClaudeMd = '',
+  [ValidateSet('', 'yes', 'no')][string]$StatusLine = '',
+  [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
 $script:LcHome = $PSScriptRoot
@@ -31,6 +39,9 @@ $script:InstallRole = ''
 if ($Profile -in 'single','worker','orchestrator') { $script:InstallRole = $Profile; $script:ProfileArg = $env:LC_SETUP_PROVIDER }
 $script:ModelArg = $Model
 $script:Purge = [bool]$Purge
+$script:ClaudeMdArg = $ClaudeMd
+$script:StatusLineArg = $StatusLine
+$script:ForceArg = [bool]$Force
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
 . (Join-Path $PSScriptRoot 'setup\lib.ps1')
@@ -56,6 +67,9 @@ if (-not $script:InstallRole -and -not $Uninstall) {
   }
 }
 if ($existing.profile -and -not $script:ProfileArg) { $script:ProfileArg = $existing.profile }
+$onlySet = @($Step | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($s in $onlySet) { if ($known -notcontains $s) { throw "unknown step '$s' in -Step. Valid: $($known -join ', ')" } }
+if ($onlySet.Count -gt 0) { $skipSet += @($known | Where-Object { $onlySet -notcontains $_ }) }
 if ($script:InstallRole -eq 'orchestrator') { $skipSet += 'Models','Runtime','Vm' }
 if ($script:InstallRole -eq 'worker') { $skipSet += 'Permissions','Browser','Vm' }
 if ($Uninstall) {
@@ -89,7 +103,7 @@ $steps = @(
 $uj = Read-JsonFile (Join-Path $script:LcHome 'user.json')
 if (-not $script:ModelId) { $script:ModelId = if ($uj -and $uj.server -and $uj.server.model) { [string]$uj.server.model } else { 'ornith-1.5-9b' } }
 if (-not $script:Backend) { $script:Backend = if ($uj -and $uj.server -and $uj.server.backend -and $uj.server.backend -ne 'auto') { [string]$uj.server.backend } else { 'cpu' } }
-if (-not $script:Harness) { $script:Harness = if ($uj -and $uj.profile -eq 'openai') { 'codex' } else { 'claude-code' } }
+if (-not $script:Harness) { $script:Harness = if ($uj -and $uj.profile -eq 'openai') { 'codex' } elseif ($uj -and $uj.profile -eq 'google') { 'agy' } else { 'claude-code' } }
 $i = 0
 foreach ($s in $steps) {
   $i++

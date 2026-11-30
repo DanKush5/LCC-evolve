@@ -56,15 +56,33 @@
   },
   {
    "old": "  let parked = !!cfg._startAfterWindow;\n",
-   "new": "  let parked = !!cfg._startAfterWindow;\n  if (meta.role === 'browsertest' && isPoolReq(meta)) { opts.pool = () => ({ vms: vmpool.readyVms(vmpool.readState(HOME)) }); opts.onPoll = () => poolKick(cfg); }\n"
+   "new": "  let parked = !!cfg._startAfterWindow;\n  if (meta.role === 'browsertest' && isPoolReq(meta)) { opts.pool = () => ({ vms: vmpool.readyVms(vmpool.readState(HOME)) }); opts.onPoll = () => poolKick(cfg); }\n",
+   "alts": [
+    {
+     "old": "  const slot = await coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root,",
+     "new": "  if (meta.role === 'browsertest' && isPoolReq(meta)) { opts.pool = () => ({ vms: vmpool.readyVms(vmpool.readState(HOME)) }); opts.onPoll = () => poolKick(cfg); }\n  const slot = await coord.acquireSlot(HOME, opts, { agent, task: name, root: ropts.boardRoot || root,"
+    }
+   ]
   },
   {
    "old": "    try { await lease?.end(); } finally { await coord.releaseSlot(HOME, slot); }\n    await redraw();\n  }\n}",
-   "new": "    try { await lease?.end(); } finally { await coord.releaseSlot(HOME, slot); }\n    if (meta.role === 'browsertest') poolKick(cfg); // a pool VM was returned: idle/close rules\n    await redraw();\n  }\n}"
+   "new": "    try { await lease?.end(); } finally { await coord.releaseSlot(HOME, slot); }\n    if (meta.role === 'browsertest') poolKick(cfg); // a pool VM was returned: idle/close rules\n    await redraw();\n  }\n}",
+   "alts": [
+    {
+     "old": "    await coord.releaseSlot(HOME, slot);\n    await redraw();\n  }\n}",
+     "new": "    await coord.releaseSlot(HOME, slot);\n    if (meta.role === 'browsertest') poolKick(cfg); // a pool VM was returned: idle/close rules\n    await redraw();\n  }\n}"
+    }
+   ]
   },
   {
    "old": "    const r = await SLOT_CTX.run({ slot, opts, usageLease: !!lease }, async () => {",
-   "new": "    if (meta.role === 'browsertest' && isPoolReq(meta)) ropts = { ...ropts, poolVm: coord.slotEntry(HOME, slot)?.vm || '' };\n    const r = await SLOT_CTX.run({ slot, opts, usageLease: !!lease }, async () => {"
+   "new": "    if (meta.role === 'browsertest' && isPoolReq(meta)) ropts = { ...ropts, poolVm: coord.slotEntry(HOME, slot)?.vm || '' };\n    const r = await SLOT_CTX.run({ slot, opts, usageLease: !!lease }, async () => {",
+   "alts": [
+    {
+     "old": "    const r = await SLOT_CTX.run({ slot, opts }, () => runTaskInner(cfg, taskFile, root, agent, ropts));",
+     "new": "    if (meta.role === 'browsertest' && isPoolReq(meta)) ropts = { ...ropts, poolVm: coord.slotEntry(HOME, slot)?.vm || '' };\n    const r = await SLOT_CTX.run({ slot, opts }, () => runTaskInner(cfg, taskFile, root, agent, ropts));"
+    }
+   ]
   },
   {
    "old": "  { const g = gateError(cfg, meta, root, agent); if (g) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: g }); }\n  const exp",

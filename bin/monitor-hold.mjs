@@ -29,8 +29,15 @@ export function unattended(ctx, activeKeys) {
   const now = ctx.now ?? Date.now;
   const o = monitorOpts(ctx.cfg);
   
-  // Skip if unattendedAction is 'none'
+  // 'none' (default since 2026-11-29: production never halts on an alert): set nothing, and release a hold the monitor
+  // itself set under an earlier policy. The alert stays open for the manager/architect.
   if (o.unattendedAction === 'none') {
+    const st = readState(ctx.home);
+    if (st.hold && ctx.readHold()?.by === 'monitor') {
+      ctx.clearHold();
+      writeState(ctx.home, { ...st, hold: null });
+      return 'Cleared monitor hold (unattendedAction none)';
+    }
     return '';
   }
   
@@ -106,13 +113,13 @@ export function unattended(ctx, activeKeys) {
         ctx.clearHold();
         writeState(ctx.home, { ...state, hold: null });
         
-        // Ack the alert
-        ctx.ack(ctx.home, alert.id, nowMs);
-        
+        // Ack the alert (it is already gone from the open list; ack by the recorded id)
+        ctx.ack(ctx.home, hold.alertId, nowMs);
+
         actionTaken = `Cleared hold (key inactive for ${o.holdClearMin}min)`;
       }
     }
-    
+
     // Alert exists, check if key is in activeKeys
     if (alert && !activeKeys.includes(alert.key)) {
       // Key is no longer active, set freeSince

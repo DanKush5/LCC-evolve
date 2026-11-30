@@ -37,7 +37,10 @@ for (const [rel, list] of Object.entries(PATCHES)) {
   const dst = path.join(LIVE, rel);
   const raw = fs.readFileSync(dst, 'utf8'), crlf = raw.includes('\r\n');
   let t = norm(raw); const done = [], problems = [];
-  list.forEach((p, i) => {
+  list.forEach((p0, i) => {
+    // "alts": the same edit written against a live variant of the anchor (live lc.mjs is older/different from the kit's); first usable wins
+    let p = p0;
+    if (!(norm(p0.new) !== norm(p0.old) && t.includes(norm(p0.new))) && count(t, norm(p0.old)) !== 1) p = (p0.alts || []).find(a => (norm(a.new) !== norm(a.old) && t.includes(norm(a.new))) || count(t, norm(a.old)) === 1) || p0;
     const o = norm(p.old), n = norm(p.new);
     if (o !== n && t.includes(n)) return; // already ported (the new text is present)
     const c = count(t, o);

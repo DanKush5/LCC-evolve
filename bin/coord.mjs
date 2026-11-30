@@ -201,7 +201,8 @@ export async function acquireSlot(home, opts, info, onWait) {
         return { started: true };
       }
       writeJson(p.file, q);
-      return { started: false, ...estimateWait(q, id, opts.cap), hold: hold ? hold.reason : undefined, kv: opts.admit ? { used: kvUsed(q.entries, opts.admit.reserve), budget: opts.admit.budget } : undefined, running: q.entries.filter(e => e.state === 'running').length };
+      let reason = ''; try { reason = ticketWaitReasons(q.entries, { cap: opts.cap, share: opts.share, admit: opts.admit, drain: hold }).find(t => t.id === id)?.reason || ''; } catch {}
+      return { started: false, reason, ...estimateWait(q, id, opts.cap), hold: hold ? hold.reason : undefined, kv: opts.admit ? { used: kvUsed(q.entries, opts.admit.reserve), budget: opts.admit.budget } : undefined, running: q.entries.filter(e => e.state === 'running').length };
     }); } catch (e) {
       // never leave a ghost ticket behind: remove ours (best effort), then fail the caller
       try { await withLock(p.lock, () => { const q = readQueue(p.file); q.entries = q.entries.filter(x => x.id !== id); writeJson(p.file, q); }); } catch {}
@@ -276,6 +277,36 @@ export function underfillCheck(home, { running, queued, claims, min = 4, minutes
     return t - since >= minutes * 60000 ? 'server under-filled: leads may submit more tasks' : '';
   } catch { return ''; }
 }
+// Per queued ticket: WHY it is not running (pure). Reasons: drain hold, VM (pool/leased VM busy), writer cap (every slot busy),
+// KV (admission budget full), fair share (agent at its share while others wait), browser limit, its turn (FIFO position).
+// Returns [{ id, agent, task, reason }] in queue order.
+export function ticketWaitReasons(entries, { cap, share, admit, drain, pst } = {}) {
+  const running = entries.filter(e => e.state === 'running');
+  const queued = entries.filter(e => e.state === 'queued').sort((a, b) => (Date.parse(a.chain || a.enq) || 0) - (Date.parse(b.chain || b.enq) || 0) || a.seq - b.seq);
+  const isFill = e => e.prio === 'fill';
+  const nAgents = new Set(entries.filter(e => !isFill(e)).map(e => e.agent)).size;
+  const sh = dynShare(cap, share || cap, nAgents);
+  const per = {}; for (const e of running) if (!isFill(e)) per[e.agent] = (per[e.agent] || 0) + 1;
+  const kvFull = !!(admit && running.length && kvUsed(entries, admit.reserve) + admit.reserve > admit.budget);
+  const normalQ = queued.filter(e => !isFill(e));
+  const brRunning = running.filter(e => e.kind === 'browser').length;
+  return queued.map(e => {
+    let reason;
+    if (drain) reason = `drain hold (${drain.reason || 'maintenance'})`;
+    else if (isFill(e)) reason = normalQ.length ? 'fill (waits while normal work is queued)' : running.length >= cap ? 'writer cap' : 'its turn';
+    else if (e.kind === 'browser' && e.pool) reason = 'VM (' + (pst && pst.reason ? pst.reason : 'no idle pool VM') + ')';
+    else if (e.kind === 'browser' && e.vm && running.some(r => r.kind === 'browser' && r.vm === e.vm)) reason = `VM (${e.vm} busy)`;
+    else if (running.length >= cap) reason = (per[e.agent] || 0) >= sh && normalQ.some(o => o.agent !== e.agent) ? 'writer cap + fair share' : 'writer cap';
+    else if (kvFull) reason = 'KV';
+    else if (e.kind === 'browser' && brRunning >= 1 && normalQ.some(o => o.kind !== 'browser')) reason = 'browser limit (one VM task while coders wait)';
+    else if ((per[e.agent] || 0) >= sh && normalQ.some(o => o.agent !== e.agent)) reason = 'fair share';
+    else reason = 'its turn';
+    return { id: e.id, agent: e.agent, task: e.task, reason };
+  });
+}
+// Short reason class (no detail) for statistics.
+export const reasonClass = r => /^drain/.test(r) ? 'drain hold' : /^VM/.test(r) || /^browser/.test(r) ? 'VM wait' : /^KV/.test(r) ? 'KV' : /writer cap/.test(r) ? 'writer cap' : /^fair share/.test(r) ? 'fair share' : /^fill/.test(r) ? 'fill' : 'its turn';
+
 export function loadSummary(home, opts) {
   const q = queueState(home, opts.maxAgeMs);
   const running = q.entries.filter(e => e.state === 'running'), queued = q.entries.filter(e => e.state === 'queued');
@@ -287,8 +318,10 @@ export function loadSummary(home, opts) {
   const waitTxt = queued.length ? vmpool.waitReasons(q.entries, pst, { kvFull, slotsFull: running.length >= opts.cap }) : '';
   const poolTxt = Object.keys(pst.vms).length || queued.some(e => e.pool) ? vmpool.poolLine(pst) : '';
   const cv = capacityView(q.entries, opts.cap);
-  return { agents: cv.agents, idleSlots: cv.idle, drain: hold ? hold.reason : undefined, kvUsed: opts.admit ? kvUsed(q.entries, opts.admit.reserve) : undefined, kvBudget: opts.admit?.budget, running: running.length, queued: queued.length, cap: opts.cap, share: opts.share, avgTaskSec: Math.round(avgDuration(q)), newTaskWaitSec: newWait,
-    text: `${opts.admit ? `KV est ${Math.round(kvUsed(q.entries, opts.admit.reserve) / 1000)}k/${Math.round(opts.admit.budget / 1000)}k tokens | ` : ''}${hold ? `DRAIN HOLD (${hold.reason}; new tasks wait until it is released) | ` : ''}running ${running.length}/${opts.cap}${running.length ? ' (' + by(running) + ')' : ''} | queued ${queued.length}${queued.length ? ' (' + by(queued) + ')' : ''} | a new task would wait ~${newWait}s (avg task ${Math.round(avgDuration(q))}s) | fair share ${opts.share} per agent while others wait${waitTxt ? ' | ' + waitTxt : ''}${poolTxt ? ' | ' + poolTxt : ''} | ${cv.text}`, waitReasons: waitTxt, poolLine: poolTxt };
+  const tickets = queued.length ? ticketWaitReasons(q.entries, { cap: opts.cap, share: opts.share, admit: opts.admit, drain: hold, pst }) : [];
+  const ticketTxt = tickets.length ? 'ticket waits: ' + tickets.slice(0, 8).map(t => `${t.task || t.id}[${t.agent}] ${t.reason}`).join('; ') + (tickets.length > 8 ? `; +${tickets.length - 8} more` : '') : '';
+  return { tickets, agents: cv.agents, idleSlots: cv.idle, drain: hold ? hold.reason : undefined, kvUsed: opts.admit ? kvUsed(q.entries, opts.admit.reserve) : undefined, kvBudget: opts.admit?.budget, running: running.length, queued: queued.length, cap: opts.cap, share: opts.share, avgTaskSec: Math.round(avgDuration(q)), newTaskWaitSec: newWait,
+    text: `${opts.admit ? `KV est ${Math.round(kvUsed(q.entries, opts.admit.reserve) / 1000)}k/${Math.round(opts.admit.budget / 1000)}k tokens | ` : ''}${hold ? `DRAIN HOLD (${hold.reason}; new tasks wait until it is released) | ` : ''}running ${running.length}/${opts.cap}${running.length ? ' (' + by(running) + ')' : ''} | queued ${queued.length}${queued.length ? ' (' + by(queued) + ')' : ''} | a new task would wait ~${newWait}s (avg task ${Math.round(avgDuration(q))}s) | fair share ${opts.share} per agent while others wait${waitTxt ? ' | ' + waitTxt : ''}${ticketTxt ? ' | ' + ticketTxt : ''}${poolTxt ? ' | ' + poolTxt : ''} | ${cv.text}`, waitReasons: waitTxt, poolLine: poolTxt };
 }
 
 // ---------- delegation audit (who wrote the code: local model or the agent by hand) ----------

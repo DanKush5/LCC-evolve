@@ -30,7 +30,7 @@ Browser check format (JSON, written by tester tasks):
              {"shot": "after-save"}, {"look": "Is the Save confirmation visible and nothing overlaps?"} ] }
 ```
 Steps: goto, click (CSS selector), clickText, type [selector, text], press, waitFor, waitForText, expectText,
-expectNoText, expectVisible, expectEval (expression runs in the page only), wait (ms), shot, look (vision; `"soft": true`
+expectNoText, expectVisible, expectEval (expression runs in the page only), tap (`{"tap": {"x": 120, "y": 340}}` real CDP touch at viewport pixels, `"touch": false` = mouse click), wait (ms), shot, look (vision; `"soft": true`
 records without failing). Run against a dev/preview server: `lc browse checks/ --url http://localhost:5173`.
 
 ### Exploratory browser testing BY THE LOCAL MODEL (always inside an lc VM; vm/README.md section 9)

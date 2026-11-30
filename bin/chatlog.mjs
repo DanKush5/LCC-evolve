@@ -4,31 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { classifyCall, classifyCalls, callsFromRows, sessionCwd } from './callclass.mjs';
 
 const clip = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + ` …[+${s.length - n}]` : s; };
 const textOf = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(p => p.text ?? (typeof p.content === 'string' ? p.content : Array.isArray(p.content) ? textOf(p.content) : '')).join(' ') : '';
 
-// Classify a tool call into the categories the skill rules care about.
-export function classify(name, input = {}) {
-  const cmd = String(input.command || '');
-  if (name === 'Read') return /\.(ts|tsx|js|mjs|cjs|py|css)$/i.test(input.file_path || '') ? 'read-source' : 'read-doc';
-  if (name === 'Grep' || name === 'Glob') return 'search';
-  if (name === 'Edit' || name === 'Write' || name === 'NotebookEdit') return /\.(ts|tsx|js|mjs|cjs|py|css)$/i.test(input.file_path || '') ? 'hand-edit-source' : 'hand-edit-doc';
-  if (name === 'Bash' || name === 'PowerShell') {
-    if (/\blc (wait|status|load|board)\b/.test(cmd) || /\bsleep\b|Start-Sleep/.test(cmd)) return 'poll';
-    if (/\blc (run|reply|fix)\b/.test(cmd)) return 'lc-run';
-    if (/\blc (ask|outline|plan|sections show)\b/.test(cmd)) return 'lc-ask';
-    if (/\blc (digest|show|changes)\b/.test(cmd)) return 'lc-review';
-    if (/\blc apply\b/.test(cmd)) return 'lc-apply';
-    if (/\blc (claim|release|audit)\b/.test(cmd)) return 'lc-coord';
-    if (/\blc sh\b/.test(cmd)) return 'lc-sh';
-    if (/\b(cat|sed -n|head|tail|grep|rg|awk)\b/.test(cmd) && /\.(ts|tsx|js|mjs|cjs)\b/.test(cmd)) return 'read-source';
-    if (/npm (run|test)|node tools|tsc/.test(cmd)) return 'direct-test';
-    return 'shell';
-  }
-  if (name === 'Monitor' || name === 'ScheduleWakeup') return 'poll';
-  return 'other:' + name;
-}
+// Classification lives in callclass.mjs (shared with tools/review-metrics.mjs): structured calls, repeat-aware polls.
+// Stateless wrapper kept for callers that classify one call at a time (a repeated status call stays 'lc-status' here).
+export function classify(name, input = {}, ctx = {}) { return classifyCall({ name, input }, ctx); }
 
 export function digest(file, o = {}) {
   const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
@@ -36,6 +19,7 @@ export function digest(file, o = {}) {
   const results = new Map();
   for (const r of rows) if (r.type === 'user' && Array.isArray(r.message?.content))
     for (const p of r.message.content) if (p.type === 'tool_result') results.set(p.tool_use_id, { text: textOf(p.content), err: !!p.is_error });
+  const callList = callsFromRows(rows), callCls = classifyCalls(callList, { cwd: sessionCwd(rows) }), clsById = new Map(callList.map((c, i) => [c.id, callCls[i]]));
   const st = { turns: 0, toolCalls: 0, cats: {}, outTokens: 0, maxContext: 0, sumContext: 0, errors: 0, start: '', end: '', textOnly: 0, waitingOnly: 0, handBacks: 0 };
   const tl = [], byMsg = new Map();
   let first = '';
@@ -52,7 +36,7 @@ export function digest(file, o = {}) {
       if (p.type === 'text' && p.text.trim()) tl.push(`[${(r.timestamp || '').slice(11, 16)}] SAY ${clip(p.text, o.say || 400)}`);
       if (p.type === 'tool_use') {
         st.toolCalls++;
-        const cat = classify(p.name, p.input); st.cats[cat] = (st.cats[cat] || 0) + 1;
+        const cat = clsById.get(p.id) || classify(p.name, p.input); st.cats[cat] = (st.cats[cat] || 0) + 1;
         const res = results.get(p.id) || { text: '', err: false }; if (res.err) st.errors++;
         const arg = p.input?.command || p.input?.file_path || p.input?.pattern || p.input?.prompt || JSON.stringify(p.input || {});
         tl.push(`[${(r.timestamp || '').slice(11, 16)}] ${p.name}(${cat}) ${clip(arg, o.arg || 220)}${res.err ? ' !ERR' : ''}\n      -> ${clip(res.text, o.res || 240)}`);
@@ -80,12 +64,17 @@ export function digest(file, o = {}) {
 }
 
 // Find the transcript of a subagent by id (searches ~/.claude/projects/*/*/subagents/).
-export function findTranscript(id) {
+export function findTranscript(id, o = {}) {
   if (fs.existsSync(id)) return id;
-  const base = path.join(os.homedir(), '.claude', 'projects');
+  const base = path.join(os.homedir(), '.claude', 'projects'), want = id.replace(/^agent-/, '');
   for (const p of fs.readdirSync(base)) {
     const pd = path.join(base, p); let ss = []; try { ss = fs.readdirSync(pd); } catch { continue; }
-    for (const s of ss) { const f = path.join(pd, s, 'subagents', `agent-${id.replace(/^agent-/, '')}.jsonl`); if (fs.existsSync(f)) return f; }
+    if (o.prefix) { const top = ss.find(x => x.startsWith(want) && x.endsWith('.jsonl')); if (top) return path.join(pd, top); }
+    for (const s of ss) {
+      const dir = path.join(pd, s, 'subagents');
+      const f = path.join(dir, `agent-${want}.jsonl`); if (fs.existsSync(f)) return f;
+      if (o.prefix) { let fs2 = []; try { fs2 = fs.readdirSync(dir); } catch { continue; } const m = fs2.find(x => x.startsWith('agent-' + want) && x.endsWith('.jsonl')); if (m) return path.join(dir, m); }
+    }
   }
   return null;
 }

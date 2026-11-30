@@ -224,6 +224,20 @@ test('LEAD_SPAWN differs per harness and no placeholder remains', async () => {
   assert(!c.includes('{{') && !x.includes('{{'));
 });
 
+test('agy harness renders skills to .agents/skills and writes agent-instructions.agy.md', async () => {
+  const tmp = makeTmpHome();
+  setupEnv(tmp);
+  const d = path.join(tmp, 'skill', 'sp');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'SKILL.md'), 'spawn: {{LEAD_SPAWN}}\n');
+  const result = await main(['--harness', 'agy', '--home', tmp, '--lc-home', tmp, '--docs-dir', tmp]);
+  assert.equal(result, 0);
+  const rendered = fs.readFileSync(path.join(tmp, '.agents', 'skills', 'sp', 'SKILL.md'), 'utf8');
+  assert(rendered.includes('invoke_subagent'));
+  assert(!rendered.includes('{{'));
+  assert(fs.existsSync(path.join(tmp, 'agent-instructions.agy.md')));
+});
+
 test('skill sources come from the lc home, not the target --home (regression)', async () => {
   const tmp = makeTmpHome();
   const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));

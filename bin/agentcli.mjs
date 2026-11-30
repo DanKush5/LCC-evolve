@@ -41,6 +41,14 @@ export function buildArgs({ harness, model, tools, commands, maxTurns, maxBudget
       // read-only sandbox + live web search (cloud tier only); unverified against a real codex install
       return ['exec', '-m', model, '--json', '--sandbox', 'read-only', '-c', 'web_search="live"', '--skip-git-repo-check', '--ephemeral', '-'];
     }
+  } else if (harness === 'agy') {
+    if (tools === 'none') {
+      return ['-p', '--model', model, '--output-format', 'json'];
+    } else if (tools === 'verifier') {
+      return ['-p', '--model', model, '--output-format', 'json', '--dangerously-skip-permissions'];
+    } else if (tools === 'research') {
+      return ['-p', '--model', model, '--output-format', 'json', '--sandbox'];
+    }
   }
   throw new Error(`Unsupported harness '${harness}' or tools '${tools}'`);
 }
@@ -116,6 +124,26 @@ export function parseOutput(harness, stdout, lastMessage) {
       turns: 0,
       error: undefined
     };
+  } else if (harness === 'agy') {
+    try {
+      const j = JSON.parse(text);
+      const isErr = j.status === 'ERROR' || Boolean(j.error);
+      return {
+        ok: !isErr,
+        text: j.response ?? '',
+        usage: {
+          input: j.usage?.input_tokens ?? 0,
+          cacheRead: j.usage?.cache_read_tokens ?? 0,
+          cacheWrite: 0,
+          output: j.usage?.output_tokens ?? 0
+        },
+        cost: 0,
+        turns: j.num_turns ?? 0,
+        error: isErr ? String(j.error?.message ?? j.error ?? j.response ?? 'agy error').slice(0, 200) : undefined
+      };
+    } catch {
+      return { ok: false, error: `agy output was not JSON: ${text.slice(0, 120)}` };
+    }
   }
   throw new Error(`Unsupported harness '${harness}'`);
 }
@@ -132,8 +160,12 @@ export async function runAgent({ role = 'checker', prompt, cwd, model, timeoutMs
   if (!h || !m) {
     throw new Error('Missing harness or model for role ' + role);
   }
-  const binEnv = harness === 'claude-code' ? process.env.LC_AGENT_BIN_CLAUDE : process.env.LC_AGENT_BIN_CODEX;
-  const bin = binEnv ? process.execPath : (harness === 'claude-code' ? 'claude' : 'codex');
+  const binEnv = harness === 'claude-code'
+    ? process.env.LC_AGENT_BIN_CLAUDE
+    : harness === 'codex'
+      ? process.env.LC_AGENT_BIN_CODEX
+      : process.env.LC_AGENT_BIN_AGY;
+  const bin = binEnv ? process.execPath : (harness === 'claude-code' ? 'claude' : harness === 'codex' ? 'codex' : 'agy');
   const args = buildArgs({ harness: h, model: m, tools, commands, maxTurns, maxBudgetUsd });
   let outFile = null;
   if (h === 'codex') {
@@ -221,6 +253,8 @@ export function installHint(harness) {
     return 'Install: npm install -g @anthropic-ai/claude-code, or switch provider: lc config profile openai';
   } else if (harness === 'codex') {
     return 'Install: npm install -g @openai/codex, or switch provider: lc config profile anthropic';
+  } else if (harness === 'agy') {
+    return 'Install Antigravity CLI (agy) from https://antigravity.google, or switch provider: lc config profile anthropic';
   }
   return '';
 }

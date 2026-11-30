@@ -254,7 +254,7 @@ test('unattended: unattendedAction none sets nothing', async () => {
 
 test('unattended: clearHold only when condition gone and readHold().by === monitor', async () => {
   const home = mkdtempSync(join(tmpdir(), 'monitor-test-'));
-  const cfg = { monitor: { holdClearMin: 10 } };
+  const cfg = { monitor: { holdClearMin: 10, unattendedAction: 'hold' } };
 
   const ctx = makeCtx(home, makeUnattendedProbes(), cfg);
   ctx.repos = [];
@@ -307,7 +307,7 @@ test('unattended: clearHold only when condition gone and readHold().by === monit
 
 test('unattended: clearHold never called for foreign hold', async () => {
   const home = mkdtempSync(join(tmpdir(), 'monitor-test-'));
-  const cfg = { monitor: { holdClearMin: 10 } };
+  const cfg = { monitor: { holdClearMin: 10, unattendedAction: 'hold' } };
 
   const ctx = makeCtx(home, makeUnattendedProbes(), cfg);
   ctx.repos = [];
@@ -355,4 +355,19 @@ test('unattended: clearHold never called for foreign hold', async () => {
   // Check hold was NOT cleared (should remain)
   const stateAfter = JSON.parse(readFileSync(join(home, 'state', 'monitor', 'state.json'), 'utf8'));
   assert.ok(stateAfter.hold, 'hold should remain for foreign hold');
+});
+
+test('unattended: policy none releases a hold the monitor set earlier, never a foreign one', async () => {
+  for (const by of ['monitor', 'foreign']) {
+    const home = mkdtempSync(join(tmpdir(), 'monitor-test-'));
+    const ctx = makeCtx(home, makeUnattendedProbes(), { monitor: { unattendedAction: 'none' } });
+    ctx.repos = [];
+    ctx.holdCleared = false;
+    ctx.clearHold = () => { ctx.holdCleared = true; };
+    ctx.readHold = () => ({ by });
+    mkdirSync(join(home, 'state', 'monitor'), { recursive: true });
+    writeFileSync(join(home, 'state', 'monitor', 'state.json'), JSON.stringify({ busyMs: 0, lastCheckAt: now(), lastModelAt: now(), model: { day: '', n: 0 }, base: {}, hold: { alertId: 'cc1', key: 'throttle', at: now(), freeSince: null }, crowdSince: 0, restarts: [], lastServerPid: null }));
+    await tick(ctx);
+    assert.equal(ctx.holdCleared, by === 'monitor', `clearHold for ${by}`);
+  }
 });

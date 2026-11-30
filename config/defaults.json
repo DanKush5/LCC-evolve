@@ -21,6 +21,7 @@
     "batch": "auto",
     "ubatch": "auto",
     "kvUnified": true,
+    "metrics": true,
     "cacheTypeK": "q8_0",
     "cacheTypeV": "q8_0",
     "cacheRamMB": "auto",

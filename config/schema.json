@@ -23,7 +23,8 @@
       "type": "enum",
       "options": [
         "anthropic",
-        "openai"
+        "openai",
+        "google"
       ],
       "advanced": false,
       "example": "anthropic",
@@ -36,7 +37,8 @@
       "type": "enum",
       "options": [
         "claude-code",
-        "codex"
+        "codex",
+        "agy"
       ],
       "advanced": true,
       "example": "claude-code",
@@ -205,6 +207,14 @@
       "example": "auto",
       "appliesTo": "server-restart",
       "min": 1
+    },
+    "server.metrics": {
+      "group": "GPU & server",
+      "label": "Server metrics",
+      "help": "Start llama-server with --metrics so lc stats can show total tokens per second.",
+      "type": "bool",
+      "example": true,
+      "appliesTo": "server-restart"
     },
     "server.kvUnified": {
       "group": "GPU & server",

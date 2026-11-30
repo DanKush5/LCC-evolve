@@ -94,7 +94,28 @@ export function parseComputeApps(text) {
 export function decodeTpsFromLog(text, n = 5) {
   const lines = text.split('\n')
   const matches = []
-  
+
+  // Total throughput across slots: when lines carry llama.cpp timestamps
+  // (MM.SS.mmm.uuu), sum tokens over the last n generations and divide by the
+  // union of their generation intervals, so concurrent slots add up.
+  const iv = []
+  for (let i = lines.length - 1; i >= 0 && iv.length < n; i--) {
+    const m = lines[i].match(/^\s*(\d+)\.(\d+)\.(\d+)\.\d+\s.*?(?:^|[|:])\s*eval time\s*=\s*(\d+(?:\.\d+)?) ms\s*\/\s*(\d+) tokens/i)
+    if (!m || /prompt eval time/i.test(lines[i])) continue
+    const end = (+m[1] * 60 + +m[2]) * 1000 + +m[3]
+    iv.push({ s: end - parseFloat(m[4]), e: end, tok: +m[5] })
+  }
+  if (iv.length >= 1 && iv.length === Math.min(n, iv.length) && iv.every(x => x.e > x.s)) {
+    iv.sort((a, b) => a.s - b.s)
+    let busy = 0, curS = iv[0].s, curE = iv[0].e
+    for (const x of iv.slice(1)) {
+      if (x.s <= curE) curE = Math.max(curE, x.e)
+      else { busy += curE - curS; curS = x.s; curE = x.e }
+    }
+    busy += curE - curS
+    return iv.reduce((a, x) => a + x.tok, 0) / (busy / 1000)
+  }
+
   for (let i = lines.length - 1; i >= 0; i--) {
     const m = lines[i].match(/(?:^|[|:])\s*eval time\b.*?(\d+(?:\.\d+)?) tokens per second/i)
     if (m) {

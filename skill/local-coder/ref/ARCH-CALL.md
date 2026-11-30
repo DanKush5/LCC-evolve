@@ -1,6 +1,6 @@
 # Calling the architect
 
-The architect ({{ARCHITECT}}) is spawned ONCE per job by the manager and stays addressable: later calls resume the same agent (Claude Code: `SendMessage` to its recorded agent ID; Codex: continue the same `lc-architect` child). It is idle (free) between calls. At ~80k context it writes `.lc/<job>/ARCHITECT-STATE.md` (one page: goal, intake answers, active design, open items, decision IDs) and the manager spawns a fresh architect from that file plus DECISIONS.md.
+The architect ({{ARCHITECT}}) is spawned FRESH by the manager for every batch (a resumed architect re-reads its whole growing context on each call; a fresh one reads only the state files). Resume the recorded agent (Claude Code: `SendMessage`; Codex: the same `lc-architect` child) only for a follow-up inside the same batch while its reported context is under ~150k. The manager spawns it with "read ARCHITECT-STATE.md, DECISIONS.md, WAVES.md, MANAGER-STATE.md, then answer BATCH-NN". The state files are defined in ref/STATE-FILES.md.
 
 ## Intake: the only time the owner answers
 
@@ -22,6 +22,7 @@ After planning the manager sends items in batches (`.lc/<job>/BATCH-NN.md`, see 
 | QA findings | Triage, write fix briefs. |
 | Next wave / polish due | Write ALL briefs of the next wave at once into WAVES.md (or the polish brief). |
 | Unexplained red gate | Diagnose from the evidence or request one exact check. |
+| Monitor / health alert, drain hold | Production must keep running (owner rule). Pick a remedy that does not stop the queue or the server: a threshold or config fix, fewer slots, or a tooling fix (yourself if small). Release a stray hold. Record the reason. |
 | Final review | Review the integrated result against intent; write FINAL-REVIEW.md. |
 
 If evidence is missing, name the exact file/range or command; the manager gets it into the next batch. Work from the batch evidence plus `lc ask`/`lc outline`/`lc changes --analyze`; no recursive exploration.
@@ -31,7 +32,10 @@ If evidence is missing, name the exact file/range or command; the manager gets i
 - **PLAN.md**: design, the reason for each material choice, section DAG, contracts, acceptance commands, integration gate. Mark superseded choices.
 - **DECISIONS.md**: one short entry per batch item (ID, item, decision, why, affected owners, next action).
 - **WAVES.md + briefs**: the wave queue with every implementation, polish and tooling brief of the wave at once (path, order/dependencies, paths to claim, acceptance command the manager reruns); add the next wave when it can be planned, so the manager never asks what is next per lead. Support agents (continuous QA lead, librarian, loop tuner, chat reviewer) are started by the manager itself.
+- **ARCHITECT-STATE.md**: the living one-file resume point (ref/STATE-FILES.md), refreshed at the end of every batch reply; rewritten, never appended.
 - **STEERING.md** (< 2 KB): shared lead steering.
 - **FINAL-REVIEW.md**: reviewed ref, verdict, evidence, each finding with file, owner and recheck.
+
+**Restart (context).** Every batch ends with ARCHITECT-STATE.md refreshed, since the next batch goes to a fresh architect. If a same-batch follow-up pushes you past ~150k, finish the batch, refresh ARCHITECT-STATE.md (rewritten, complete enough to resume from alone) and say "restart me" in the reply. The manager then spawns a fresh architect from ARCHITECT-STATE.md, PLAN.md, DECISIONS.md and WAVES.md (the mechanism of ref/STATE-FILES.md); do not keep working past the limit. Wait only with `lc wait`, never with sleep loops or polls.
 
 Reply to the manager with only: decision IDs, WAVES.md entries added, leads to resume or stop, output paths.

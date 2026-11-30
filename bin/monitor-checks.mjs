@@ -6,13 +6,16 @@ const MONITOR_DEFAULTS = {
   baselineEveryHours: 3,
   modelMaxPerDay: 6,
   notifyOwner: true,
-  unattendedAction: 'hold',
+  unattendedAction: 'none', // owner 2026-11-29: monitor alerts never halt production; they go to the manager -> architect. 'hold' is opt-in.
   unattendedMin: 15,
   holdClearMin: 10,
   realertMin: 60,
   gpuLowPct: 30,
   gpuLowFracOfCalib: 0.5,
-  vramPct: 95,
+  // vram-high alert OFF by default (owner 2026-11-29: no VRAM cap, only "a cap at the max so no spillage"). A resident
+  // model normally fills VRAM; the real danger is spill, which vram-crowding (>= crowdVramPct AND decode collapse) catches.
+  // Set monitor.vramPct to a number to turn the watch alert back on.
+  vramPct: null,
   crowdVramPct: 97,
   crowdTpsFrac: 0.5,
   errRatePct: 25,
@@ -29,7 +32,10 @@ const MONITOR_DEFAULTS = {
   sourceReadsMax: 10,
   handShareMax: 0.25,
   testFailMax: 3,
-  throttleReasons: ['sw_power_cap', 'hw_slowdown', 'sw_thermal', 'hw_thermal', 'hw_power_brake'],
+  // Hard throttle reasons -> act on their own. sw_power_cap is the GPU's normal power limit under full load, so it is
+  // only a "soft" reason: act when it comes with a measured decode collapse (decodeTps < crowdTpsFrac * calibTps).
+  throttleReasons: ['hw_slowdown', 'sw_thermal', 'hw_thermal', 'hw_power_brake'],
+  softThrottleReasons: ['sw_power_cap'],
 };
 
 // monitorOpts(cfg) -> defaults merged with cfg.monitor, vramPct from cfg.limits.maxVramPct when present
@@ -46,7 +52,9 @@ function monitorOpts(cfg) {
     realertMin: m.realertMin ?? MONITOR_DEFAULTS.realertMin,
     gpuLowPct: m.gpuLowPct ?? MONITOR_DEFAULTS.gpuLowPct,
     gpuLowFracOfCalib: m.gpuLowFracOfCalib ?? MONITOR_DEFAULTS.gpuLowFracOfCalib,
-    vramPct: m.vramPct ?? (cfg?.limits?.maxVramPct ?? MONITOR_DEFAULTS.vramPct),
+    // The monitor's own threshold (default off). limits.maxVramPct is the calibration budget for sizing the model/KV fit
+    // (its anti-spill margin) and is no longer reused as an alert threshold.
+    vramPct: m.vramPct ?? MONITOR_DEFAULTS.vramPct,
     crowdVramPct: m.crowdVramPct ?? MONITOR_DEFAULTS.crowdVramPct,
     crowdTpsFrac: m.crowdTpsFrac ?? MONITOR_DEFAULTS.crowdTpsFrac,
     errRatePct: m.errRatePct ?? MONITOR_DEFAULTS.errRatePct,
@@ -64,6 +72,7 @@ function monitorOpts(cfg) {
     handShareMax: m.handShareMax ?? MONITOR_DEFAULTS.handShareMax,
     testFailMax: m.testFailMax ?? MONITOR_DEFAULTS.testFailMax,
     throttleReasons: m.throttleReasons ?? MONITOR_DEFAULTS.throttleReasons,
+    softThrottleReasons: m.softThrottleReasons ?? MONITOR_DEFAULTS.softThrottleReasons,
   };
 }
 
@@ -171,7 +180,7 @@ function runChecks(snap, o, base = {}) {
   // vram-high: vramUsedMB / vramTotalMB * 100 > o.vramPct -> watch
   const vramUsedMB = snap?.vramUsedMB ?? null;
   const vramTotalMB = snap?.vramTotalMB ?? null;
-  if (vramUsedMB != null && vramTotalMB != null && vramTotalMB > 0) {
+  if (o.vramPct != null && vramUsedMB != null && vramTotalMB != null && vramTotalMB > 0) {
     const vramPct = (vramUsedMB / vramTotalMB) * 100;
     if (vramPct > o.vramPct) {
       findings.push({
@@ -220,17 +229,21 @@ function runChecks(snap, o, base = {}) {
     }
   }
 
-  // throttle: throttle array intersects o.throttleReasons -> act
+  // throttle: a hard reason (o.throttleReasons) -> act; a soft reason (o.softThrottleReasons, e.g. sw_power_cap) -> act
+  // only with a measured decode collapse (decodeTps < o.crowdTpsFrac * calibTps); soft reason alone -> nothing.
   const throttle = snap?.throttle ?? [];
-  const intersect = throttle.some(t => o.throttleReasons.includes(t));
-  if (intersect) {
+  const hard = throttle.filter(t => o.throttleReasons.includes(t));
+  const soft = throttle.filter(t => (o.softThrottleReasons || []).includes(t));
+  const slowDecode = decodeTps != null && calibTps > 0 && decodeTps < o.crowdTpsFrac * calibTps;
+  if (hard.length || (soft.length && slowDecode)) {
     findings.push({
       key: 'throttle',
       sev: 'act',
       title: 'Server throttled',
       evidence: [
         `throttle reasons: ${throttle.join(', ') || 'unknown'}`,
-        `active reasons matching policy: ${throttle.filter(t => o.throttleReasons.includes(t)).join(', ')}`,
+        `active reasons matching policy: ${[...hard, ...(slowDecode ? soft : [])].join(', ')}`,
+        ...(soft.length && slowDecode ? [`decodeTps: ${decodeTps} vs calibTps: ${calibTps} (threshold: ${o.crowdTpsFrac * calibTps})`] : []),
       ],
       options: [
         { label: 'wait', cmd: '' },

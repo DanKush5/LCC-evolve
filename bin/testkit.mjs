@@ -109,11 +109,29 @@ export async function look(postJson, cfg, imagePath, question) {
 // A check file is JSON: { name, url, viewport: "1280x720", allowConsoleErrors: false, steps: [ ... ] } with steps
 // { goto }, { click }, { clickText }, { type: [selector, text] }, { press }, { waitFor }, { waitForText },
 // { expectText }, { expectNoText }, { expectVisible }, { expectEval: "<expression run in the page>", msg },
+// { tap: { x, y }, touch: true (default; false = plain mouse click) } real CDP touch events at viewport pixels (Input.dispatchTouchEvent: touchStart/touchEnd, pointer events fire as touch),
 // { wait: ms }, { shot: name, baseline: true (compare to <repo>/.lc/qa/baselines/<name>.png, tolerance: percent) },
 // { look: "yes/no question about the latest screenshot" },
 // { audit: { name, root, axe, minTarget, minFont, max: { overlap: 0, "small-target": 3 } } } (UI measurements, see uiaudit.mjs).
 // ---- error helpers (read-only lookups; suggestions only) ----
-export const STEP_KEYS = ['goto', 'click', 'clickText', 'type', 'press', 'waitFor', 'waitForText', 'expectText', 'expectNoText', 'expectVisible', 'expectEval', 'wait', 'shot', 'look', 'audit'];
+export const STEP_KEYS = ['goto', 'click', 'clickText', 'type', 'press', 'waitFor', 'waitForText', 'expectText', 'expectNoText', 'expectVisible', 'expectEval', 'tap', 'wait', 'shot', 'look', 'audit'];
+// A real touch tap through the DevTools protocol (not a synthetic mouse click): touchStart + touchEnd at viewport pixels.
+export function tapPoint(s) {
+  const t = s && s.tap;
+  if (!t || !Number.isFinite(+t.x) || !Number.isFinite(+t.y)) throw new Error('tap needs numeric viewport pixels: { "tap": { "x": 120, "y": 340 } }');
+  return { x: +t.x, y: +t.y, touch: s.touch !== false };
+}
+export async function cdpTap(page, s) {
+  const { x, y, touch } = tapPoint(s);
+  if (!touch) { await page.mouse.click(x, y); return `clicked at ${x},${y}`; }
+  const cdp = await page.createCDPSession();
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { try { await cdp.detach(); } catch {} }
+  return `tapped (touch) at ${x},${y}`;
+}
 export function parseViewport(v) {
   const m = /^\s*(\d{2,5})\s*x\s*(\d{2,5})\s*$/i.exec(String(v ?? '1280x720'));
   if (!m) throw new Error('bad viewport "' + v + '": expected <width>x<height> in pixels, e.g. 390x844 (phone) or 1280x720');
@@ -176,6 +194,7 @@ export async function runBrowserCheck(check, { baseUrl, outDir, lookFn, timeoutM
         else if (s.click) await page.click(s.click);
         else if (s.clickText) await page.locator(`::-p-text(${s.clickText})`).click();
         else if (s.type) await page.type(s.type[0], String(s.type[1]));
+        else if (s.tap) await cdpTap(page, s);
         else if (s.press) await page.keyboard.press(s.press);
         else if (s.waitFor) await page.waitForSelector(s.waitFor, { visible: true });
         else if (s.waitForText) await page.waitForFunction(t => document.body && document.body.innerText.includes(t), {}, s.waitForText);

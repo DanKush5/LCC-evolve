@@ -38,7 +38,8 @@ function Step-Install {
     }
   }
   if ($script:InstallRole -eq 'worker') { return }
-  # d. skills
+  # d. skills, agents, CLAUDE.md block, status line
+  if ($script:Harness -eq 'claude-code') { Step-ClaudeHome; return }
   Invoke-Action -Desc 'lc setup skills (render skills for the chosen harness)' -Action {
     $r = Invoke-LcNode @('setup', 'skills')
     if ($r.ExitCode -ne 0) { Write-Warn2 ("skill rendering failed or not available: " + (($r.Output | Select-Object -First 2) -join ' ') + " -- run 'lc setup skills' later") }
@@ -46,9 +47,30 @@ function Step-Install {
   }
 }
 
+function Step-ClaudeHome {
+  # skills (junctions to rendered copies), agents, manager-tier CLAUDE.md block, status line: bin\install-claude.mjs.
+  # CLAUDE.md and settings.json are written only with consent (-ClaudeMd / -StatusLine yes, or an answer here; unattended: no).
+  $role = if ($script:InstallRole) { $script:InstallRole } else { 'single' }
+  $claudeMd = $script:ClaudeMdArg; $statusLine = $script:StatusLineArg
+  if ($role -ne 'worker') {
+    if (-not $claudeMd) { $claudeMd = if (Confirm-Choice -Prompt 'Add the lc manager-tier rules (marked block, backup kept) to ~/.claude/CLAUDE.md?' -Default $false) { 'yes' } else { 'no' } }
+    if ($role -eq 'single' -and -not $statusLine) { $statusLine = if (Confirm-Choice -Prompt 'Add the usage-gauge status line to ~/.claude/settings.json (merged, backup kept)?' -Default $false) { 'yes' } else { 'no' } }
+  }
+  if (-not $claudeMd) { $claudeMd = 'no' }; if (-not $statusLine) { $statusLine = 'no' }
+  $n = Find-Node
+  if (-not $n) { Write-Warn2 'node not found; run later: node bin\install-claude.mjs --role single'; return }
+  $a = @((Join-Path (Get-LcHome) 'bin\install-claude.mjs'), '--role', $role, '--claude-md', $claudeMd, '--statusline', $statusLine)
+  if ($script:ForceArg) { $a += '--force' }
+  if ($script:WhatIf) { $a += '--dry-run' }
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $out = @(& $n @a 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
+  if ($LASTEXITCODE -ne 0) { Write-Warn2 ('install-claude failed: ' + ($out -join ' ')) }
+  else { $out | ForEach-Object { Write-Info $_ } }
+}
+
 function Step-Permissions {
   if ($script:Harness -eq 'codex') { [void](Install-CodexConfig -LcHome (Get-LcHome)) }
-  else { [void](Merge-ClaudeSettings -LcHome (Get-LcHome)) }
+  elseif ($script:Harness -eq 'claude-code') { [void](Merge-ClaudeSettings -LcHome (Get-LcHome)) }
 }
 
 function Step-Finish {
@@ -79,10 +101,18 @@ function Invoke-Uninstall {
     $keep = @(($userPath -split ';') | Where-Object { $_ -and ($_.TrimEnd([char]92) -ine $bin.TrimEnd([char]92)) })
     Invoke-Action -Desc "remove $bin from the user PATH" -Action { [Environment]::SetEnvironmentVariable('Path', ($keep -join ';'), 'User') }
   }
-  # rendered skills: only folders carrying our marker file
+  # skill links, agents, CLAUDE.md block and status line installed by install-claude.mjs (only what the kit owns)
+  $nodeU = Find-Node
+  if ($nodeU) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $ua = @((Join-Path $home_ 'bin\install-claude.mjs'), '--role', 'single', '--uninstall'); if ($script:WhatIf) { $ua += '--dry-run' }
+    try { $outU = @(& $nodeU @ua 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
+    $outU | ForEach-Object { Write-Info $_ }
+  }
+  # rendered skills (older copies): only folders carrying our marker file; never recurse through a link
   foreach ($root in @((Join-Path $env:USERPROFILE '.claude\skills'), (Join-Path $env:USERPROFILE '.codex\skills'))) {
     if (-not (Test-Path -LiteralPath $root)) { continue }
-    foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+    foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })) {
       if (Test-Path -LiteralPath (Join-Path $d.FullName '.lc-kit-rendered')) {
         $dir = $d.FullName
         Invoke-Action -Desc "remove rendered skill $dir" -Action { Remove-Item -LiteralPath $dir -Recurse -Force }

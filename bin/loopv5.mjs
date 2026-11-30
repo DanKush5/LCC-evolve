@@ -8,7 +8,7 @@ export const V5_DEFAULTS = {
   writerMaxTokens: 32000, writerExploreCalls: 30, graceReads: 6, temperature: 0.6, fixRounds: 1, maxChainTokens: 300000, maxAttempts: 3,
   cards: true, cardsMaxChars: 5000, haikuGroup: true, groupMax: 5, groupWindowSec: 60, groupTimeoutSec: 900, groupMaxDiffChars: 60000, haikuTakesNoDraft: false,
   // brief 208: writer budget nudge; Haiku cap (rewrite-class drafts go straight to the lead; per-group turn/cost caps, 0 = off)
-  budgetNudge: true, budgetNudgeFrac: 0.67, haikuRewriteSkip: true, rewriteTinyLines: 8, rewriteTinyDoneItems: 3, rewriteFailRatio: 0.6, rewriteTypeErrors: 25, groupMaxTurns: 40, groupMaxBudgetUsd: 0.25,
+  budgetNudge: true, budgetNudgeFrac: 0.67, haikuRewriteSkip: true, rewriteTinyLines: 8, rewriteTinyDoneItems: 3, rewriteFailRatio: 0.6, rewriteTypeErrors: 25, groupMaxTurns: 40, groupMaxBudgetUsd: 0.25, writerThink: true,
 };
 export const v5Opts = cfg => ({ ...V5_DEFAULTS, ...((cfg && cfg.loopV5) || {}) });
 export const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 3) + '...' : t; };

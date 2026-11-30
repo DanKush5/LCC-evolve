@@ -63,9 +63,21 @@ test('gpu-low fires when gpuUtilPct is just below threshold', () => {
 // =============================================================================
 // vram-high: vramUsedMB / vramTotalMB * 100 > o.vramPct -> watch
 // =============================================================================
+const OV = { ...O, vramPct: 95 }; // vram-high is off by default; these tests turn it on explicitly
+
+test('vram-high is OFF by default (no VRAM cap; spill is vram-crowding)', () => {
+  const s = snap({ vramUsedMB: 19900, vramTotalMB: 20000 });
+  assert.equal(mc.runChecks(s, O).find(f => f.key === 'vram-high'), undefined);
+});
+
+test('monitorOpts: vramPct ignores limits.maxVramPct; cfg.monitor.vramPct turns it on', () => {
+  assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 } }).vramPct, null);
+  assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 }, monitor: { vramPct: 97 } }).vramPct, 97);
+});
+
 test('vram-high fires when vram usage exceeds threshold', () => {
   const s = snap({ vramUsedMB: 19501, vramTotalMB: 20000 });
-  const findings = mc.runChecks(s, O);
+  const findings = mc.runChecks(s, OV);
   const vramHigh = findings.find(f => f.key === 'vram-high');
   assert.ok(vramHigh, 'vram-high finding present');
   assert.equal(vramHigh.sev, 'watch');
@@ -74,7 +86,7 @@ test('vram-high fires when vram usage exceeds threshold', () => {
 
 test('vram-high does NOT fire when vram usage <= threshold', () => {
   const s = snap({ vramUsedMB: 19000, vramTotalMB: 20000 });
-  const findings = mc.runChecks(s, O);
+  const findings = mc.runChecks(s, OV);
   const vramHigh = findings.find(f => f.key === 'vram-high');
   assert.equal(vramHigh, undefined, 'vram-high not present');
 });
@@ -168,6 +180,18 @@ test('throttle fires when throttle reasons intersect policy', () => {
   assert.equal(throttle.sev, 'act');
   assert.ok(throttle.title.includes('Server throttled'));
   assert.ok(throttle.options, 'options present');
+});
+
+test('throttle: sw_power_cap alone (normal full-load power limit) does NOT fire', () => {
+  assert.equal(mc.runChecks(snap({ throttle: ['sw_power_cap'], decodeTps: 70, calibTps: 71 }), O).find(f => f.key === 'throttle'), undefined);
+  assert.equal(mc.runChecks(snap({ throttle: ['sw_power_cap'] }), O).find(f => f.key === 'throttle'), undefined);
+});
+
+test('throttle: sw_power_cap with a decode collapse fires act', () => {
+  const t = mc.runChecks(snap({ throttle: ['sw_power_cap'], decodeTps: 20, calibTps: 71 }), O).find(f => f.key === 'throttle');
+  assert.ok(t, 'throttle finding present');
+  assert.equal(t.sev, 'act');
+  assert.ok(t.evidence.some(e => e.includes('decodeTps')));
 });
 
 test('throttle does NOT fire when no matching reasons', () => {

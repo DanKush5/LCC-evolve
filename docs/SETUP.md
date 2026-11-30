@@ -24,7 +24,7 @@
 - `-Uninstall`: removes PATH entry, rendered skills, and permission rules it added
 - `-Uninstall -Purge`: additionally removes `user.json`, `secrets`, `models`, `runtime\llama.cpp` (asks before deleting each)
 - `-WhatIf`: print the plan, change nothing, download nothing
-- `-Profile <name>` selects `single`, `worker`, or `orchestrator`. The legacy provider choices `anthropic` and `openai` are also accepted.
+- `-Profile <name>` selects `single`, `worker`, or `orchestrator`. The legacy provider choices `anthropic`, `openai`, and `google` are also accepted.
 - `-Model <id>`: a key of `config/models.json`
 - **Agent permissions (important)**: `setup/permissions.ps1` merges permission rules into the Claude Code / Codex settings. `lc sh` is put behind an 'ask' rule unless the user opts in during setup ("run lc sh without asking"). The opt-in is needed for unattended leads, but `lc sh` can run any shell command including reading secrets (secrets/, ~/.ssh, environment), so opt in only if you accept that on this account. `-Unattended` does NOT change this: it uses the default "ask" for `lc sh`. `-Uninstall` removes the rules it added.
 
@@ -44,6 +44,7 @@
 ## Choosing profile and model
 - **Anthropic** → Claude Code harness
 - **OpenAI** → Codex CLI harness (skills render to `~/.agents/skills`, subagents `lc-lead`, `lc-architect` and `lc-checker` to `~/.codex/agents/*.toml`, global rules go in `~/.codex/AGENTS.md`; `CODEX_HOME` overrides `~/.codex`)
+- **Google** → Antigravity CLI (`agy`) harness (skills render to `~/.agents/skills`, global rules go in `~/.gemini/GEMINI.md`)
 - Setup recommends `ornith-1.5-9b` (5.9 GB download, 8 GB recommended VRAM) when it fits the GPU, otherwise the largest catalogue model that fits; on CPU it considers models with minVramGB up to 4; `-Model <id>` overrides
 
 ## Optional hardening

@@ -22,8 +22,8 @@ Subsections:
 
 | key | default | type/options | what it does |
 |-----|---------|--------------|-------------|
-| profile | anthropic | anthropic, openai | The AI provider profile to use for code generation |
-| harness | claude-code | claude-code, codex | The selected provider profile determines the harness |
+| profile | anthropic | anthropic, openai, google | The AI provider profile to use for code generation |
+| harness | claude-code | claude-code, codex, agy | The selected provider profile determines the harness |
 | agents.architect | null | string | The architect agent to use for planning and design |
 | agents.lead | null | string | The lead agent to use for coordinating work |
 | agents.checker | null | string | The checker agent to use for reviewing outputs |

@@ -162,6 +162,36 @@ export function addFindings(root, list, ctx = {}) {
   return added;
 }
 
+// lc qa finding U# --promote [--as "<FINDING line>"] | --invalid | --set open|invalid [--note T]: triage a tester id (an unparsed
+// finding line). --promote turns it into an F# (the stored line must parse, else --as supplies the corrected line); --invalid closes it.
+export const U_STATUSES = ['open', 'promoted', 'invalid'];
+export function unparsedTriage(id, fl, { root, agent = 'main', log = console.log }) {
+  const rows = readJsonl(unparsedFile(root));
+  const u = rows.find(r => r.id.toLowerCase() === String(id).toLowerCase());
+  if (!u) { const ids = rows.map(r => r.id); log(`ERROR: no tester id ${id}${hint(String(id), ids)}${ids.length ? ' (latest: ' + ids.slice(-3).join(', ') + ')' : ' (nothing unparsed)'}; lc qa findings --unparsed --all lists them`); return 1; }
+  const who = `${agent} ${now()}`; u.notes ||= [];
+  if (fl.promote && (fl.invalid || fl.set)) { log('ERROR: use one of --promote, --invalid, --set'); return 1; }
+  if (fl.promote) {
+    if (u.status === 'promoted') { log(`ERROR: ${u.id} was already promoted to ${u.promotedTo}`); return 1; }
+    const src = typeof fl.as === 'string' ? fl.as : u.line;
+    const srcLine = String(src).trim().replace(/^[-*]\s+/, '');
+    const f = parseFinding(srcLine);
+    if (!f) { const d = diagnoseLine(srcLine); log(`ERROR: ${u.id} does not parse${d ? ': ' + d.reason : ''}. Fix: lc qa finding ${u.id} --promote --as "<corrected FINDING line>"  (form: ${FINDING_FORM}), or --invalid`); return 1; }
+    const [row] = addFindings(root, [f], { agent: u.agent || agent, task: u.task || 'manual' });
+    u.status = 'promoted'; u.promotedTo = row.id; u.notes.push(`${who}: promoted to ${row.id}`);
+    if (typeof fl.note === 'string') u.notes.push(`${who}: ${fl.note}`);
+    writeJsonl(unparsedFile(root), rows); log(`${u.id} promoted -> ${fmtF(row)}`); return 0;
+  }
+  const want = fl.invalid ? 'invalid' : typeof fl.set === 'string' ? fl.set : null;
+  if (want) {
+    if (!U_STATUSES.includes(want) || want === 'promoted') { log(`ERROR: tester ids take status open or invalid${hint(want, ['open', 'invalid'])}; to make an F# use --promote`); return 1; }
+    u.status = want; u.notes.push(`${who}: status -> ${want}`);
+  }
+  if (typeof fl.note === 'string') u.notes.push(`${who}: ${fl.note}`);
+  if (!want && typeof fl.note !== 'string') { log(JSON.stringify(u, null, 2)); return 0; }
+  writeJsonl(unparsedFile(root), rows); log(`${u.id} ${u.status}: ${u.reason}`); return 0;
+}
+
 export function addProposals(root, home, list, ctx = {}) {
   const inbox = readJsonl(inboxFile(home)), repoRows = readJsonl(proposalsFile(root));
   let n = Math.max(nextId(inbox, 'P'), nextId(repoRows, 'P'));
@@ -258,7 +288,7 @@ export function lastResults(home) {
 // ---------- CLI ----------
 function parseArgv(argv) {
   const pos = [], fl = {};
-  const VAL = new Set(['agent', 'reason', 'status', 'sev', 'kind', 'set', 'dup', 'note', 'role', 'input', 'repo', 'root', 'n', 'vm']);
+  const VAL = new Set(['agent', 'reason', 'status', 'sev', 'kind', 'set', 'dup', 'note', 'role', 'input', 'repo', 'root', 'n', 'vm', 'as']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) { pos.push(a); continue; }
@@ -320,6 +350,7 @@ export async function cli(argv, deps) {
     rows.sort((a, b) => SEVS.indexOf(a.sev) - SEVS.indexOf(b.sev) || (+a.id.slice(1)) - (+b.id.slice(1)));
     log(rows.length ? rows.map(fmtF).join('\n') : 'no findings'); return 0;
   }
+  if (sub === 'finding' && /^Ud+$/i.test(String(pos[0] || ''))) return unparsedTriage(pos[0], fl, { root, agent, log });
   if (sub === 'finding') {
     const id = pos[0]; const rows = readJsonl(findingsFile(root));
     const f = rows.find(r => r.id.toLowerCase() === String(id).toLowerCase());

@@ -71,6 +71,22 @@ Hyper-V VMs via `setup/vm.ps1` (requires elevated PowerShell). See `vm/README.md
 - Optional firewall block via `setup/lockdown.ps1` or `lc lockdown --check`
 - `setup/permissions.ps1` puts `lc sh` behind an 'ask' permission rule unless you opt in during setup. The opt-in is needed for unattended leads, but `lc sh` can run any shell command including reading secrets—only opt in on machines/accounts where you accept this.
 
+### Claude Code skills, agents and the manager-tier rules (Install step)
+
+The Install step sets up your Claude Code home per role (`bin/install-claude.mjs`, also runnable alone: `node bin/install-claude.mjs --role single --claude-md yes`):
+
+| Role | Skills (junctions) | Agents | CLAUDE.md block | Status-line gauge |
+|---|---|---|---|---|
+| single | local-coder, qa, redteam, test-vms | section-lead, quick-helper | with consent | with consent |
+| orchestrator | same | same | with consent | no |
+| worker | none | none | no | no |
+
+- Skills are rendered once into `state/rendered/<name>` and linked into `~/.claude/skills/<name>`; no copies, so a later sync of the kit updates them. Unrelated skills are untouched; a real folder of the same name is refused unless `-Force` (it is renamed to `.bak-<date>`).
+- Agents (`skill/agents/*.md`) carry a marker with a hash of the installed file: re-runs update only unmodified kit files; one you edited (or your own file of that name) is refused unless `-Force` (backup kept).
+- `~/.claude/CLAUDE.md` gets one block between `<!-- lc-kit:begin manager-tier -->` and `<!-- lc-kit:end manager-tier -->` (idempotent, backup `CLAUDE.md.bak-<date>`). `settings.json` gets `statusLine` (+ `refreshInterval: 60`; an existing status line is chained). Both need consent: answer the prompt or pass `-ClaudeMd yes|no` / `-StatusLine yes|no` (unattended default: no). `-Uninstall` removes only what the kit added.
+- Example: `powershell -ExecutionPolicy Bypass -File setup.ps1 -Profile single -Step Install -ClaudeMd yes -StatusLine yes`
+- The project `CLAUDE.md` parts of the manager tier are not installed (they are project files); the installer prints the sentence to add.
+
 ## Uninstall
 
 ```powershell

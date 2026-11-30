@@ -193,6 +193,27 @@ test('research mode: cloud tier gets web tools only (no shell/file tools)', asyn
   for (const t of ['Bash', 'PowerShell', 'Edit', 'Write', 'Read', 'Task']) assert.ok(c.slice(c.indexOf('--disallowedTools')).includes(t));
   const x = buildArgs({ harness: 'codex', model: 'm', tools: 'research' });
   assert.equal(x[x.indexOf('--sandbox') + 1], 'read-only');
+  const a = buildArgs({ harness: 'agy', model: 'm', tools: 'research' });
+  assert.ok(a.includes('--sandbox'));
+  assert.equal(a[a.indexOf('--model') + 1], 'm');
+});
+
+test('agy harness: buildArgs and parseOutput handle JSON envelope', async () => {
+  const { buildArgs, parseOutput } = await import('../bin/agentcli.mjs');
+  assert.deepEqual(buildArgs({ harness: 'agy', model: 'gemini-4-hydrogen', tools: 'none' }), ['-p', '--model', 'gemini-4-hydrogen', '--output-format', 'json']);
+  const okRes = parseOutput('agy', JSON.stringify({
+    status: 'SUCCESS',
+    response: 'done',
+    num_turns: 2,
+    usage: { input_tokens: 100, cache_read_tokens: 20, output_tokens: 15 }
+  }));
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.text, 'done');
+  assert.equal(okRes.turns, 2);
+  assert.deepEqual(okRes.usage, { input: 100, cacheRead: 20, cacheWrite: 0, output: 15 });
+  const errRes = parseOutput('agy', JSON.stringify({ status: 'ERROR', error: { message: 'bad model' } }));
+  assert.equal(errRes.ok, false);
+  assert.equal(errRes.error, 'bad model');
 });
 
 test('claude children get FORCE_PROMPT_CACHING_5M, codex and explicit settings are left alone', async () => {

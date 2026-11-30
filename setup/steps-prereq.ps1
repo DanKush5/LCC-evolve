@@ -85,6 +85,7 @@ function Step-Profile {
   # b. harness CLI
   $cli = 'claude'; $install = 'npm install -g @anthropic-ai/claude-code'
   if ($script:Harness -eq 'codex') { $cli = 'codex'; $install = 'npm install -g @openai/codex' }
+  elseif ($script:Harness -eq 'agy') { $cli = 'agy'; $install = 'https://antigravity.google' }
   if ($script:InstallRole -eq 'worker') { Write-Info 'worker uses no provider CLI' }
   elseif (Test-HasCommand $cli) { Write-Info "$cli CLI: found" }
   elseif (Confirm-Choice -Prompt "The $cli CLI is missing. Install it now ($install)?" -Default $false) {

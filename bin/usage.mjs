@@ -45,7 +45,7 @@ export function gauge(rec, o = USAGE_DEFAULTS, now = Date.now()) {
   if (f && f.resetsAt && f.resetsAt <= now) status = 'reset';
   const p5 = f ? f.pct : null, p7 = s ? s.pct : null;
   let tier = 'normal';
-  if (status === 'reset') tier = 'unknown';
+  if (status === 'reset' || status === 'stale') tier = 'unknown';
   else if ((p5 != null && p5 >= o.tiers[2]) || (p7 != null && p7 >= o.sevenDayStopPct)) tier = 'hold';
   else if (p5 != null && p5 >= o.tiers[1]) tier = 'lean';
   else if (p5 != null && p5 >= o.tiers[0]) tier = 'careful';
@@ -71,10 +71,17 @@ export function activeHold(home, o = USAGE_DEFAULTS, now = Date.now()) {
 }
 
 export const fmtClock = ms => (ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '?');
-export function gaugeLine(g) {
-  if (g.status === 'unknown') return `unknown: ${g.note}`;
-  const w = x => (x ? `${Math.round(x.pct)}%${x.resetsAt ? ` resets ${fmtClock(x.resetsAt)}` : ''}` : 'n/a');
+// A failed, stale or reset read prints `unknown` (never a percentage that could be read as 0) plus the reset time used
+// and its source (the state file the reading came from).
+export function gaugeLine(g, src = 'state/claude-usage.json') {
+  if (g.status === 'unknown') return `unknown: ${g.note} (source: ${src})`;
+  const reset = x => (x && x.resetsAt ? ` resets ${fmtClock(x.resetsAt)}` : ' reset time unknown');
   const age = g.ageMin < 1 ? 'just now' : `${Math.round(g.ageMin)} min ago`;
-  const flag = g.status === 'stale' ? ' STALE (nothing has refreshed it; do not rely on it)' : g.status === 'reset' ? ' (5h window has reset since; numbers are old, treat as unknown)' : '';
-  return `5h ${w(g.five)} | 7d ${w(g.seven)} | data ${age}${flag} | tier: ${g.tier}`;
+  if (g.status === 'stale' || g.status === 'reset') {
+    const why = g.status === 'stale' ? `STALE (nothing has refreshed it for ${age}; do not rely on it)` : '(5h window has reset since; numbers are old)';
+    const last = x => (x ? `last read ${Math.round(x.pct)}%,${reset(x)}` : 'n/a');
+    return `5h unknown (${last(g.five)}) | 7d unknown (${last(g.seven)}) | ${why} | reset time from ${src} | tier: unknown`;
+  }
+  const w = x => (x ? `${Math.round(x.pct)}%${x.resetsAt ? ` resets ${fmtClock(x.resetsAt)}` : ''}` : 'n/a');
+  return `5h ${w(g.five)} | 7d ${w(g.seven)} | data ${age} | source ${src} | tier: ${g.tier}`;
 }

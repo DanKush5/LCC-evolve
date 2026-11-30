@@ -1,7 +1,7 @@
 # Findings ledger
 
 Stored in `<repo>/.lc/qa/findings.jsonl`; captured automatically from `FINDING:` lines of tasks with cards, or added
-with `lc qa add`. View `lc qa findings [--status s] [--sev s]`; change `lc qa finding <id> --set <status> --note "..."`.
+with `lc qa add`. View `lc qa findings [--status s] [--sev s]`; change `lc qa finding <id> --set <status> --note "..."`; triage an unparsed tester id with `lc qa finding U# --promote [--as "<line>"]` (becomes an F#) or `--invalid`.
 
 ## Line format (what cards write)
 `FINDING: [severity][kind] where — what is wrong — evidence: what was seen`

@@ -1,0 +1,274 @@
+{
+ "version": 1,
+ "note": "Hand labels (brief 260 step 1b): chat id prefix -> last 6 chars of tool_use id -> true class. Ambiguous calls omitted. No transcript text.",
+ "labels": {
+  "af5c3c0e": {
+   "52gSeJ": "other",
+   "WEdBjA": "other",
+   "oBaVyR": "other",
+   "T288hR": "other",
+   "Na9qN2": "other",
+   "rraPQU": "other",
+   "en1855": "other",
+   "jtdXqN": "other",
+   "GJCwu2": "read-tool-source",
+   "hruxQb": "edit-via-shell",
+   "QBbXHm": "edit-via-shell",
+   "RPATRi": "edit-via-shell",
+   "prX7ub": "edit-via-shell",
+   "QW5vvn": "edit-via-shell",
+   "UU9ddS": "edit-via-shell"
+  },
+  "acd3bf7e": {
+   "qd5Dwi": "other",
+   "Prwpam": "other",
+   "U4DgDp": "other",
+   "vs8Cxc": "other",
+   "Avbx65": "other",
+   "yoeRJB": "read-tool-source",
+   "VQRh7C": "read-tool-source",
+   "ATVsqX": "read-tool-source",
+   "ZUpo8K": "read-tool-source",
+   "uobFu5": "read-tool-source",
+   "AmcpD7": "read-tool-source",
+   "FLmQNN": "read-tool-source",
+   "PLgZ3V": "read-tool-source",
+   "n4szjo": "read-tool-source",
+   "FvJHkq": "read-tool-source"
+  },
+  "afe43315": {
+   "U3TVKj": "other",
+   "VRzhCm": "other",
+   "YQXnpY": "read-tool-source",
+   "8BhUAn": "read-tool-source",
+   "qqvo7D": "read-tool-source",
+   "5RDVCR": "read-tool-source",
+   "2Tr9rg": "read-tool-source",
+   "E4JBoq": "read-tool-source",
+   "EJJBQm": "read-tool-source",
+   "GhRtYG": "read-tool-source",
+   "XPTcnj": "read-tool-source",
+   "MUpBJk": "edit-via-shell",
+   "PXZATL": "edit-via-shell",
+   "ujckvY": "edit-via-shell",
+   "FJB8q5": "edit-via-shell",
+   "UHW4qx": "edit-via-shell"
+  },
+  "ae3ecdd2": {
+   "yqNRAW": "other",
+   "rtjMHb": "other",
+   "Rf7UNa": "read-project-source",
+   "Ci9EhZ": "read-project-source",
+   "gntDK4": "read-project-source",
+   "WPD34M": "read-project-source",
+   "LiPkoZ": "read-project-source",
+   "bHPszk": "read-project-source",
+   "D47UpY": "read-project-source",
+   "E7ysPz": "read-project-source",
+   "p58vfL": "edit-via-shell",
+   "bk9AVP": "edit-via-shell"
+  },
+  "a3359d6b": {
+   "T9F9xq": "read-tool-source",
+   "48jvjX": "read-tool-source",
+   "y7RNZc": "read-tool-source",
+   "FpJmVZ": "read-tool-source",
+   "eaQbhG": "read-tool-source",
+   "aFFQ7c": "read-tool-source",
+   "TirEF7": "read-tool-source",
+   "YC7nZ8": "read-tool-source",
+   "yKMqJZ": "edit-via-shell",
+   "jFpr1J": "edit-via-shell"
+  },
+  "a11c638f": {
+   "o6eN2q": "other",
+   "CcNFse": "other",
+   "LwoFi1": "other",
+   "ynhFho": "read-tool-source",
+   "CEzeUo": "read-tool-source",
+   "HPnJK2": "read-tool-source",
+   "6ehmzw": "read-tool-source",
+   "NiA2jb": "read-tool-source",
+   "KN5NRJ": "read-tool-source",
+   "aPj7AA": "edit-via-shell",
+   "QjoSHp": "edit-via-shell",
+   "UFRq8s": "edit-via-shell"
+  },
+  "a7636098": {
+   "x6Di54": "other",
+   "3v4Wiv": "other",
+   "9d3sxZ": "other",
+   "CxCwW7": "other",
+   "foHHcm": "other",
+   "Hyqmyd": "other",
+   "KoVy3z": "other",
+   "U92NQD": "other",
+   "RJUwhv": "poll",
+   "gafh1r": "poll"
+  },
+  "adaf77ad": {
+   "CTkxVX": "other",
+   "aTsMGB": "other",
+   "Krytgj": "other",
+   "j4WVFe": "other",
+   "BPyyTZ": "other",
+   "U7nH8t": "other",
+   "rci3ci": "other",
+   "nA937V": "read-project-source"
+  },
+  "ab41ee7b": {
+   "JXhNDj": "other",
+   "8Yiu9u": "read-tool-source",
+   "EAkFAW": "read-tool-source",
+   "ahPYi7": "read-tool-source",
+   "KU9z8G": "read-tool-source",
+   "BGrS8H": "read-tool-source",
+   "oihdhf": "read-tool-source",
+   "jhvysN": "read-tool-source",
+   "MCdtfE": "read-tool-source",
+   "YYZLwY": "read-tool-source",
+   "1F1dfa": "read-tool-source",
+   "MfAQz6": "edit-via-shell",
+   "ks4y1A": "edit-via-shell"
+  },
+  "ac590b76": {
+   "bzUUmq": "other",
+   "RtQwZ4": "other",
+   "Ku8yBU": "other",
+   "hpSKWw": "other",
+   "R3Jhrk": "other",
+   "akrUY7": "other",
+   "gfyQXn": "other",
+   "Mv5ZJZ": "other",
+   "caAW4F": "read-tool-source",
+   "wsvWDJ": "edit-via-shell",
+   "P6EhjD": "edit-via-shell",
+   "cGksyq": "poll"
+  },
+  "aba0ebc4": {
+   "jqkAQp": "other",
+   "Y33Bdg": "other",
+   "Foh6Pv": "other",
+   "GFCkgt": "other",
+   "wEUqaD": "other",
+   "jdCmrv": "other",
+   "5oBWQp": "read-tool-source",
+   "9d1ZFs": "read-tool-source",
+   "xqa7kU": "read-tool-source",
+   "3cX8Wq": "read-tool-source",
+   "9tY2bC": "read-tool-source",
+   "hNabFQ": "read-tool-source",
+   "JmDKU5": "read-tool-source",
+   "bM163j": "read-tool-source",
+   "uAFbFu": "read-tool-source",
+   "Y8mSCf": "read-tool-source",
+   "4SLujD": "read-tool-source",
+   "aHof39": "read-tool-source",
+   "bZhnc9": "edit-via-shell"
+  },
+  "a5d1daaf": {
+   "uV62pX": "other",
+   "j4xNLF": "other",
+   "oGcnv2": "other",
+   "u7y2XW": "other",
+   "vBUUri": "other",
+   "DkowcD": "other",
+   "xDuNKP": "other",
+   "CvBjYB": "other",
+   "M6FyFV": "other",
+   "GiTifg": "read-project-source",
+   "Pkme7T": "edit-via-shell"
+  },
+  "ab3f919b": {
+   "5XAGeT": "other",
+   "VSR4jV": "other",
+   "CAq6s7": "other",
+   "3fCJQn": "other",
+   "1UjrTW": "other",
+   "4b5KYH": "other",
+   "JzpCVm": "other",
+   "1CyhpV": "other",
+   "kzgtpT": "other"
+  },
+  "ac454b68": {
+   "8MrcV9": "other"
+  },
+  "a7692565": {
+   "hCEAWf": "other",
+   "LkAuMW": "other",
+   "sEPU5L": "other",
+   "iBjUEX": "other",
+   "VVvDZM": "other",
+   "sfjjPM": "other",
+   "LBzeKZ": "read-tool-source"
+  },
+  "af501acf": {
+   "FdYrCy": "read-project-source"
+  },
+  "35a9662b": {
+   "LRLNYj": "read-project-source",
+   "jhcEMp": "read-project-source",
+   "iZJ6vw": "read-project-source"
+  },
+  "a4310630": {
+   "btTEy8": "read-project-source"
+  },
+  "af220c51": {
+   "7Q89Pi": "read-project-source"
+  },
+  "a69782d1": {
+   "LwiipM": "read-project-source",
+   "JgEpBs": "read-project-source",
+   "4tuDqy": "read-project-source",
+   "CjQT8n": "read-project-source"
+  },
+  "aad4a875": {
+   "DH2KhS": "read-project-source",
+   "3duK2X": "read-project-source"
+  },
+  "af4530fd": {
+   "6Xy9M8": "read-project-source",
+   "MsMLVJ": "read-project-source",
+   "f25LFi": "read-project-source"
+  },
+  "d0a1c7bf": {
+   "mS5rbE": "read-project-source"
+  },
+  "ab076c07": {
+   "7MYnHp": "read-project-source",
+   "95Hxus": "read-project-source"
+  },
+  "ae118e2d": {
+   "CzNwGj": "read-project-source",
+   "hYJhBm": "read-project-source",
+   "BRjLSK": "read-project-source",
+   "zvdmpF": "read-project-source",
+   "STnyhf": "read-project-source",
+   "KF5UDs": "read-project-source"
+  },
+  "a32a1994": {
+   "VgJxYz": "read-project-source"
+  },
+  "a4f1af92": {
+   "VVVvqv": "read-project-source"
+  },
+  "a31a041d": {
+   "Pxik2o": "read-project-source"
+  },
+  "a28e74c2": {
+   "nBVGR7": "read-project-source"
+  },
+  "a9abdb3f": {
+   "TosS7o": "read-project-source"
+  },
+  "affed2d5": {
+   "B1u27f": "read-tool-source"
+  },
+  "a5924f34": {
+   "HdA1K8": "read-project-source"
+  },
+  "aa4b895b": {
+   "8cqeuX": "read-project-source"
+  }
+ }
+}

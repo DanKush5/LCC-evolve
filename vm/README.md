@@ -76,7 +76,7 @@ The install section below documents the generic flow. For installation, use the 
    anyone else), installs the broker, creates `<LC_HOME>\.lc\vm` and `<LC_HOME>\.lc\vm\iso`, registers and starts the task.
    Options: `-ClientUser <PC\user>` (default `<PC>\<the normal user>`), `-NodeExe <standalone node.exe>`,
    `-VmRoot <path>`, `-MemoryMB <MB>`, `-CpuShare <0.0-1.0>`, `-MaxTotalShare <0.0-1.0>`, `-Count <max VMs>`,
-   `-SecureBoot <true|false>`. (`setupm.ps1` fills these from `vm.*` in the config.)
+   `-SecureBoot <true|false>`. (`setup\vm.ps1` fills these from `vm.*` in the config.)
    Re-running it (to update the broker code) keeps lcvmsvc's password and `data\` (the DPAPI-encrypted VM login).
    `-ResetAccount` gives lcvmsvc a new password, which makes the stored VM login unreadable: then rebuild the base
    (destroy all lc VMs, `lc vm base --delete`, `lc vm base --iso ...`). Symptom of a lost login: every guest
@@ -172,7 +172,7 @@ limits stays within the budget at every moment (the machine ceiling is still enf
 Rollback: re-run the installer with `-Admission nominal`.
 
 **Owner admin step** (elevated PowerShell, once; keeps lcvmsvc's password and the VM login):
-`powershell -NoProfile -ExecutionPolicy Bypass -File <LC_HOME>mrokerinstall-broker.ps1 -Admission measured`
+`powershell -NoProfile -ExecutionPolicy Bypass -File "<LC_HOME>\vm\broker\install-broker.ps1" -ClientUser <PC>\<you> -NodeExe <full path to node.exe> -Admission measured -WhatIf` (then the same without `-WhatIf`; `<LC_HOME>` is the full path of this install, the command works from any folder, including C:\Windows\System32)
 (add the same `-ClientUser/-NodeExe/-VmRoot/...` arguments the first install used; `-WhatIf` previews). Then, as the normal user:
 `lc vm status` must show `admission: measured`; smoke: let the pool open 4 VMs at low load and check that the sum of the VMs' CPU limits is at most maxTotalShare.
 

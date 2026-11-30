@@ -215,6 +215,22 @@ test('CLI: profile anthropic works', async () => {
   assert.ok(fs.existsSync(anthropicPath));
   const openaiPath = path.join(cfg.HOME, 'config/profiles/openai.json');
   assert.ok(fs.existsSync(openaiPath));
+  const googlePath = path.join(cfg.HOME, 'config/profiles/google.json');
+  assert.ok(fs.existsSync(googlePath));
+});
+
+test('CLI: profile google works and resolves agy harness and gemini agents', async () => {
+  const home = tmp();
+  cfg.writeUser({ profile: 'anthropic', locked: [] }, home);
+  const { log } = logCapture();
+  const code = await configMain(['profile', 'google'], { home: cfg.HOME, log });
+  assert.equal(code, 0);
+  const resolved = cfg.resolveConfig({ home: cfg.HOME, hw: null });
+  assert.equal(resolved.profile, 'google');
+  assert.equal(resolved.harness, 'agy');
+  assert.equal(resolved.agents.architect, 'gemini-4-hydrogen');
+  assert.equal(resolved.agents.lead, 'gemini-3.8-flash');
+  assert.equal(resolved.agents.checker, 'gemini-3.5-flash-lite');
 });
 
 test('orchestration.leads scales with coordination.maxActiveTasks (leads = ceil(tasks*1.5/3), capped by maxLeads 6)', () => {

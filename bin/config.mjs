@@ -199,6 +199,7 @@ export function buildServerArgs(s) {
   if (s.cacheReuseTokens > 0) a.push('--cache-reuse', String(s.cacheReuseTokens));
   if (Number(s.reasoningBudget) >= 0) a.push('--reasoning-budget', String(s.reasoningBudget));
   for (const x of s.rawExtraArgs ?? s.extraArgs ?? []) a.push(String(x));
+  if (s.metrics !== false && !a.includes('--metrics')) a.push('--metrics'); // Prometheus /metrics: lc stats shows server tok/s
   if (!a.includes('--cors-origins')) a.push('--cors-origins', `http://${s.host}:${s.port}`);
   return a;
 }

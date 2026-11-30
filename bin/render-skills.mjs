@@ -10,23 +10,25 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { resolveConfig, HOME, readJson } from './config.mjs';
 
-const KNOWN_HARNESS = new Set(['claude-code', 'codex']);
+const KNOWN_HARNESS = new Set(['claude-code', 'codex', 'agy']);
 
 const KNOWN_VARS = new Set(['LC_HOME', 'SKILL_ROOT', 'ARCHITECT', 'LEAD', 'CHECKER', 'HARNESS', 'LEAD_SPAWN']);
 
-function renderVars(harness, cfg, root) {
+export function renderVars(harness, cfg, root) {
   const LC_HOME = cfg.home.replace(/\\/g, '/');
   const ARCHITECT = cfg.agents.architect ?? '';
   const LEAD = cfg.agents.lead ?? '';
   const CHECKER = cfg.agents.checker ?? '';
-  const HARNESS = harness === 'claude-code' ? 'Claude Code' : 'Codex CLI';
+  const HARNESS = harness === 'claude-code' ? 'Claude Code' : harness === 'codex' ? 'Codex CLI' : 'Antigravity CLI';
   const LEAD_SPAWN = harness === 'claude-code'
     ? `Agent tool with model: "${LEAD}"`
-    : `ask Codex to spawn the \`lc-lead\` subagent with the brief file path (one subagent per lead; it runs on ${LEAD})`;
+    : harness === 'codex'
+      ? `ask Codex to spawn the \`lc-lead\` subagent with the brief file path (one subagent per lead; it runs on ${LEAD})`
+      : `use \`invoke_subagent\` (or ask Antigravity to spawn a subagent with \`${root.split(path.sep).join('/')}/local-coder/LEAD.md\` and the brief file path; it runs on ${LEAD})`;
   return { LC_HOME, SKILL_ROOT: root.split(path.sep).join('/'), ARCHITECT, LEAD, CHECKER, HARNESS, LEAD_SPAWN };
 }
 
-function renderText(text, vars, label) {
+export function renderText(text, vars, label) {
   const result = text.replace(/\{\{(\w+)\}\}/g, (_, name) => {
     if (!KNOWN_VARS.has(name)) {
       throw new Error(`Unknown placeholder {{${name}}} in renderText (label: ${label})`);
@@ -36,10 +38,10 @@ function renderText(text, vars, label) {
   return result;
 }
 
-function skillDirs(home) {
+export function skillDirs(home) {
   const skillDir = path.join(home, 'skill');
   if (!fs.existsSync(skillDir)) return [];
-  return fs.readdirSync(skillDir).filter(name => name !== '.' && name !== '..' && !name.startsWith('.'));
+  return fs.readdirSync(skillDir).filter(name => name !== '.' && name !== '..' && !name.startsWith('.') && name !== 'agents');
 }
 
 function hashTree(dir) {
@@ -64,11 +66,11 @@ function hashTree(dir) {
   return hash.digest('hex');
 }
 
-function targetRoot(harness, homeDir) {
+export function targetRoot(harness, homeDir) {
   if (harness === 'claude-code') {
     return path.join(homeDir, '.claude', 'skills');
   }
-  if (harness === 'codex') {
+  if (harness === 'codex' || harness === 'agy') {
     return path.join(homeDir, '.agents', 'skills');
   }
   throw new Error(`Unknown harness: ${harness}`);
@@ -106,7 +108,7 @@ function clearDir(destDir, dryRun) {
   }
 }
 
-function renderSkill({ srcDir, destDir, vars, harness, dryRun, force }) {
+export function renderSkill({ srcDir, destDir, vars, harness, dryRun, force }) {
   const destStat = fs.lstatSync(destDir, { throwIfNoEntry: false });
   const destExists = destStat != null && (destStat.isFile() || destStat.isDirectory() || destStat.isSymbolicLink());
 
@@ -327,6 +329,7 @@ The local worker model and its CLI \`lc\` live in \`{{LC_HOME}}\`. Use it for te
 ## Skills
 - Point to \`{{SKILL_ROOT}}/local-coder/SKILL.md\`
 - For Codex: skills dir is \`~/.agents/skills (custom agents: ~/.codex/agents)\`
+- For Antigravity: skills dir is \`~/.agents/skills\` (discovered automatically)
 `;
   return renderText(block, vars, 'instructionBlock');
 }
@@ -353,7 +356,7 @@ export async function main(argv) {
 
   // Check harness before any path/render work that could throw
   if (!KNOWN_HARNESS.has(harness)) {
-    console.error(`Unknown harness "${harness}". Valid: claude-code, codex`);
+    console.error(`Unknown harness "${harness}". Valid: claude-code, codex, agy`);
     return 2;
   }
 
@@ -396,6 +399,8 @@ export async function main(argv) {
     console.log(`Wrote ${instrFile}`);
     if (harness === 'codex') {
       console.log(`Paste it into ~/.codex/AGENTS.md`);
+    } else if (harness === 'agy') {
+      console.log(`Paste it into ~/.gemini/GEMINI.md (or workspace GEMINI.md)`);
     } else {
       console.log(`Paste it into ~/.claude/CLAUDE.md`);
     }
