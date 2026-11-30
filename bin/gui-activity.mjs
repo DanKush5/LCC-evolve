@@ -12,7 +12,7 @@ import * as fleet from './fleet.mjs';
 import { decodeTpsFromLog, totalDecodeTpsFromLog, tailFile } from './monitor-probes.mjs';
 import { createRecordReader, rememberWaves } from './gui-activity-records.mjs';
 
-const INTERVAL = 15_000;
+const INTERVAL = 5_000;
 const MAX_AGE = 12 * 60 * 60 * 1000; // same ticket lifetime as lc coordination
 
 export function projectRoot(start) {
@@ -88,15 +88,17 @@ export function createActivity({ home, root = projectRoot(process.cwd()), now = 
     rememberWaves(waves, entries, root);
     const sensors = host.read(), at = now();
     if (detailsAt === null || at < detailsAt || at - detailsAt >= 60_000) {
-      [details, machines, serverUp] = await Promise.all([records(home, root, waves, resultCache), remote(home, cfg),
-        cfg?.server && !(cfg.fleet?.enabled && cfg.fleet.useLocal === false) ? probeUp(cfg.server.host, cfg.server.port) : null]);
-      localSlots = null;
-      if (serverUp) {
-        let apiKey = '';
-        try {apiKey = fs.readFileSync(path.resolve(home,cfg.apiKeyFile),'utf8').trim();} catch {}
-        localSlots = await serverActivity({apiKey,baseUrl:'http://'+cfg.server.host+':'+cfg.server.port});
-      }
+      details = await records(home, root, waves, resultCache);
       detailsAt = at;
+    }
+    // Live part (every sample, 5 s): fleet workers and this PC's model server.
+    [machines, serverUp] = await Promise.all([remote(home, cfg),
+      cfg?.server && !(cfg.fleet?.enabled && cfg.fleet.useLocal === false) ? probeUp(cfg.server.host, cfg.server.port) : null]);
+    localSlots = null;
+    if (serverUp) {
+      let apiKey = '';
+      try {apiKey = fs.readFileSync(path.resolve(home,cfg.apiKeyFile),'utf8').trim();} catch {}
+      localSlots = await serverActivity({apiKey,baseUrl:'http://'+cfg.server.host+':'+cfg.server.port});
     }
     const running = entries.filter(e => e.state === 'running');
     const queued = entries.filter(e => e.state === 'queued');
@@ -109,7 +111,7 @@ export function createActivity({ home, root = projectRoot(process.cwd()), now = 
       generation: speed(home), ...details };
     try {
       history.record('local', at, sensors, { slots: running.length, capacity: cap, modelSlots:localSlots?.busyCount ?? (serverUp === false ? 0 : null), modelCapacity:localSlots?.capacity, queued: queued.length, tps: current.generation?.tps });
-      for (const m of machines) if (m.samples && detailsAt === at) history.record(m.name, at, m.samples, m.samples);
+      for (const m of machines) if (m.samples) history.record(m.name, at, m.samples, m.samples);
     } catch (err) { current.historyError = err.message; }
     return current;
   }

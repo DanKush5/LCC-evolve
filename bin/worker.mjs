@@ -20,6 +20,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHostSampler } from './host-samples.mjs';
+import { decodeTpsFromLog, totalDecodeTpsFromLog, tailFile } from './monitor-probes.mjs';
 import { beginWork, savedSettings, localPolicy, serviceStatus, withFleetLimit } from './availability.mjs';
 import * as fleet from './fleet.mjs';
 
@@ -272,7 +273,13 @@ export async function runWorker(cfg, home, deps, { log = m => console.log(`${new
         if (!u.searchParams.has('dashboard')) return send(res,200,hostSamples.read());
         const serverUp = o.model && await deps.isUp(cfg);
         const usage = serverUp && deps.serverActivity ? await deps.serverActivity(cfg) : null;
-        return send(res, 200, { ...hostSamples.read(), slots: usage?.busyCount ?? inflight, capacity: o.model ? usage?.capacity ?? cfg.server?.parallel ?? null : 0,
+        let tps = null;
+        try {
+          const lf = path.join(home, 'logs', 'server.log');
+          if (serverUp) { const tail = tailFile(lf, 128 * 1024); tps = Date.now() - fs.statSync(lf).mtimeMs > 20000 ? 0 : (totalDecodeTpsFromLog(tail) ?? decodeTpsFromLog(tail, 5)); }
+        } catch {}
+        const busy = usage?.busyCount ?? inflight;
+        return send(res, 200, { ...hostSamples.read(), tps, queued: Math.max(0, inflight - busy), slots: busy, capacity: o.model ? usage?.capacity ?? cfg.server?.parallel ?? null : 0,
           serverUp, allowWake:fleet.workerWakeAllowed(cfg,home), model: o.model, paused: readPause(home)?.mode || null, canPowerOff: process.platform === 'win32' && localWorkerPower() });
       }
       const pause = readPause(home);

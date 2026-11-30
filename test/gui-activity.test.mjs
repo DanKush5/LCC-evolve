@@ -49,7 +49,7 @@ test('streamed GPU samples combine devices once per interval across partial chun
   assert.equal(result.length, 1);
 });
 
-test('viewers share a snapshot and fleet summaries use a one-minute cadence', async t => {
+test('viewers share a snapshot and fleet summaries refresh every sample and details every minute', async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(),'lc-history-'));
   t.after(() => fs.rm(home,{recursive:true,force:true}));
   let time = 10, samples = 0, reads = 0, pulls = 0;
@@ -64,10 +64,10 @@ test('viewers share a snapshot and fleet summaries use a one-minute cadence', as
   time += 15_000;
   assert.equal((await snapshot()).sampleCount, 2);
   assert.equal(reads, 1);
-  assert.equal(pulls, 1);
+  assert.equal(pulls, 2);
   time += 60_000;
   await snapshot();
-  assert.equal(pulls, 2);
+  assert.equal(pulls, 3);
   assert.equal(reads, 2);
 });
 

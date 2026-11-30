@@ -34,7 +34,7 @@
     return box;
   }
   function panel(el, api, machine, remote, expanded) {
-    const plot = el('div', { class:'history-grid' });
+    const plot = el('div', { class:'history-grid history-row' });
     const caption = el('small', {});
     const select = el('select', { 'aria-label': machine + ' history timeline' },
       ...[['hour','Last hour'],['day','Last 24 hours'],['week','Last 7 days']].map(([v,t]) => el('option',{value:v},t)));
@@ -42,7 +42,7 @@
       el('div',{class:'history-tools'}, select, caption), plot);
     let sequence = 0, updated = 0;
     async function refresh(force) {
-      if (!node.open || (!force && Date.now() - updated < 55000)) return;
+      if (!node.open || (!force && Date.now() - updated < (select.value === 'hour' ? 4000 : 55000))) return;
       const seq = ++sequence;
       try {
         const r = await api('GET','/api/history?range=' + select.value + '&machine=' + encodeURIComponent(machine));
@@ -50,10 +50,10 @@
         updated = Date.now();
         const fmt = t => new Date(t).toLocaleString(undefined, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
         caption.textContent = fmt(r.start) + ' – ' + fmt(r.end) + ' · ' + Math.round(r.step / 60000) + ' min averages';
-        plot.replaceChildren(...series.filter(([key]) => {
-          if (key === 'modelSlots' || key === 'modelCapacity') return !remote && r.points.some(p=>Number.isFinite(p[key]));
-          return !remote || !['queued','tps'].includes(key);
-        }).map(([key,label,unit]) => chart(el,r,key,!remote && key === 'slots' ? 'Occupied coordinator slots' : label,unit)));
+        // One row, four charts: GPU, occupied slots, decode speed, queued tasks.
+        const slotKey = r.points.some(p => Number.isFinite(p.modelSlots)) ? 'modelSlots' : 'slots';
+        plot.replaceChildren(...[['gpuPct','GPU use','%'],[slotKey,'Occupied slots',''],['tps','Decode speed',' tok/s'],['queued','Queued tasks','']]
+          .map(([key,label,unit]) => chart(el,r,key,label,unit)));
       } catch (e) { if (seq === sequence) caption.textContent = 'History unavailable · ' + e.message; }
     }
     select.onchange = () => refresh(true);

@@ -133,7 +133,7 @@
         status.textContent = 'Activity unavailable. ' + err.message + (last ? ' · Last update ' + when(last) : '');
       } finally {
         busy = false;
-        if (live && !document.hidden) timer = setTimeout(refresh, 15000);
+        if (live && !document.hidden) timer = setTimeout(refresh, 5000);
       }
     }
     document.addEventListener('visibilitychange', refresh);

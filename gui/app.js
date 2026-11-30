@@ -384,6 +384,22 @@ async function boot() {
   render();
 }
 
+// Orchestrator only: when a fleet worker's model server starts, show the Activity page (its history row).
+const workerUp = new Map();
+setInterval(async () => {
+  if (!data || document.hidden || !data.user?.fleet?.enabled || view === 'Setup') return;
+  try {
+    const act = await api('GET', '/api/activity');
+    let started = false;
+    for (const m of act.machines || []) {
+      const up = m.samples?.serverUp === true;
+      if (workerUp.get(m.name) === false && up) started = true;
+      workerUp.set(m.name, up);
+    }
+    if (started && view !== 'Activity') { view = 'Activity'; render(); }
+  } catch { /* offline: try again next tick */ }
+}, 5000);
+
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
 })();

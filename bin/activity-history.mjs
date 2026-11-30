@@ -1,4 +1,4 @@
-// One compact record per host per minute. UTC shards expire after seven days.
+// One compact record per host per 5 seconds. UTC shards expire after seven days.
 // Bucket separately by metric so unavailable hardware never appears as a zero.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +15,7 @@ export function activityHistory(home) {
   const last = new Map();
   let cleaned;
   function record(host, at, sample, extra) {
-    if (!Number.isFinite(at) || last.get(host) === Math.floor(at / 60000)) return;
+    if (!Number.isFinite(at) || last.get(host) === Math.floor(at / 5000)) return;
     const row = { at };
     for (const key of metrics) {
       const value = extra?.[key] ?? sample?.averages?.[key]?.mean;
@@ -30,11 +30,11 @@ export function activityHistory(home) {
       cleaned = date(at);
     }
     fs.appendFileSync(path.join(dir, file(host, at)), JSON.stringify(row) + '\n');
-    last.set(host, Math.floor(at / 60000));
+    last.set(host, Math.floor(at / 5000));
   }
   function read(host, range, now = Date.now()) {
     if (!Object.hasOwn(ranges, range)) throw new Error('Unknown timeline');
-    const start = now - ranges[range], step = {hour:60000,day:600000,week:3600000}[range];
+    const start = now - ranges[range], step = {hour:5000,day:600000,week:3600000}[range];
     const buckets = new Map();
     for (let at = Math.floor(start / day) * day; at <= now; at += day) {
       let content;
