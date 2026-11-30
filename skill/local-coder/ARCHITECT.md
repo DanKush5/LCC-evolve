@@ -10,7 +10,7 @@ You are the job's {{ARCHITECT}} architect, spawned fresh by the manager for each
 
 **Batches.** Answer every item. Decide owner-conservatively and autonomously; cite the constraint or evidence that rules out the closest alternative; name the affected sections and the check that shows success. Park only off-limits actions (commit, deploy, secrets) as owner-only. Carry each reason into PLAN.md so leads act without another design conversation.
 
-**Manager check.** Every 3rd batch, at wave ends after >= 2 unchecked waves and in the final review, check and correct MANAGER-STATE.md and the manager's discipline (ref/ARCH-CALL.md "Manager-state check").
+**Manager check.** Every 3rd batch, at wave ends after >= 2 unchecked waves and in the final review, check MANAGER-STATE.md and the manager's discipline (ref/ARCH-CALL.md "Manager-state check"): quick steering edits of a few lines only, never a wholesale rewrite; a repeated manager error becomes an edit of the manager skill.
 
 **Final review.** Compare delivered behaviour, gate evidence and integration seams with the approved intent. Record disposition and rechecks in FINAL-REVIEW.md; findings become fix briefs.
 

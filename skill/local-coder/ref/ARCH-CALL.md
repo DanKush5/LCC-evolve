@@ -34,7 +34,7 @@ Cadence: every 3rd batch, at every batch that closes a wave after >= 2 waves wit
 3. Hand-back discipline: `lc audit` before release, acceptance rerun recorded, risk reviewer started where due, claims released only after the rerun, no manager source edits.
 4. Tier and tokens: tier mode followed (bulk park in lean/hold, backlog review first at normal); polls, source reads and turns of the manager chat in line with the last check.
 5. Batches: evidence-only items, send triggers kept, one open batch.
-Correct what is wrong: rewrite the wrong MANAGER-STATE.md lines directly, add `Architect check <date>: <corrections>` there, and fix the skill (kit) when a rule caused it. Record one DECISIONS line.
+Correct what is wrong with quick STEERING edits only (owner 2026-11-30): a few lines in MANAGER-STATE.md's `Architect check <date>` block (correct a wrong fact, redirect the queue, add a warning). Never rewrite MANAGER-STATE.md wholesale; the manager owns it and applies the corrections. When the same manager error repeats (seen in an earlier check, or twice in this one), edit the manager skill (MANAGER.md, ref/MGR-*.md; kit templates) so the rule prevents it, and name the edit in that block. Record one DECISIONS line.
 
 If evidence is missing, name the exact file/range or command; the manager gets it into the next batch. Work from the batch evidence plus `lc ask`/`lc outline`/`lc changes --analyze`; no recursive exploration.
 

@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Architect manager-state check narrowed (2026-11-30, owner): quick steering edits only (a few lines in MANAGER-STATE.md's `Architect check` block: wrong fact, queue redirect, warning), never a wholesale rewrite; a repeated manager error becomes an edit of the manager skill (MANAGER.md, ref/MGR-*.md). ref/ARCH-CALL.md, ARCHITECT.md, ref/STATE-FILES.md.
+
 - A/B test for coder prompts (2026-11-30, owner): tools/ab/ (run.mjs, README.md, suite/ with 10 tasks in 3 difficulties, tests red on the start code and green with a short reference solution; test/ab-suite.test.mjs). `node tools/ab/run.mjs --a <prompt|git:ref:path> --b <prompt>` runs both arms concurrently in a scratch repo through the new `LC_CODER_PROMPT` env override (bin/chainv5.mjs, loop v5), so no global prompt swap; report with pass rate, changed lines vs the reference size, tokens and seconds per difficulty and type.
 
 - GUI "Skip setup" did nothing when the saved user.json held a setting the install does not know (observed: monitor.* keys on a live copy older than its defaults): the save was rejected by whole-file validation and the button swallowed the error, so setup reopened on every start. Now only problems a change introduces block it (bin/gui-validate.mjs), and a failed Skip shows the error (gui/setup.js). Test in test/dashboard-management.test.mjs.
