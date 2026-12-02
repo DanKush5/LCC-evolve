@@ -350,7 +350,9 @@
   },
   "gui": {
     "autoOpen": true,
-    "port": 47821
+    "port": 47821,
+    "smoothSec": 5,
+    "sampleHz": 4
   },
   "power": {
     "serviceHours": "08:00-23:00",

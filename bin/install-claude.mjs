@@ -16,7 +16,7 @@ import { installPlan } from './setup-role.mjs';
 export const BEGIN = '<!-- lc-kit:begin manager-tier -->';
 export const END = '<!-- lc-kit:end manager-tier -->';
 const AGENT_RE = /^<!-- lc-kit:agent sha=([0-9a-f]{16}) -->\r?\n/m;
-const AGENTS = ['section-lead.md', 'quick-helper.md'];
+const AGENTS = ['section-lead.md', 'quick-helper.md', 'architect.md', 'reviewer.md'];
 
 const today = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
 const sha = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);

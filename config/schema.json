@@ -1260,6 +1260,26 @@
       "example": 47821,
       "appliesTo": "next-launch"
     },
+    "gui.sampleHz": {
+      "group": "Advanced",
+      "label": "GUI, monitor and log sample rate",
+      "help": "Samples per second the GUI decode-speed label, the lc monitor and the log-based averages average over.",
+      "type": "int",
+      "min": 1,
+      "max": 10,
+      "example": 4,
+      "appliesTo": "next-launch"
+    },
+    "gui.smoothSec": {
+      "group": "Advanced",
+      "label": "GUI, monitor and log smoothing window",
+      "help": "Seconds the GUI decode-speed label, the lc monitor and the log-based averages smooth over.",
+      "type": "int",
+      "min": 1,
+      "max": 60,
+      "example": 5,
+      "appliesTo": "next-launch"
+    },
     "power.serviceHours": {
       "group": "Power & idle",
       "label": "LC service hours",

@@ -35,7 +35,7 @@ You are the ORCHESTRATOR and the only one who sees the project. The worker is a 
 ## Flow
 0. Preflight: `lc health`; DOWN -> `lc start` (background, ~30-90 s). Task files in `<project>/.lc/<session>/` (slug + date; waves `w1/`, `w2/`); run `lc` from the project root. Stop the server (`lc stop`) only when the user is done.
 1. Decide just enough: approach, interfaces other pieces depend on, what must not change, verification commands.
-2. Slice into MEDIUM tasks (~200-500 lines, wave order types -> red acceptance tests -> logic -> wiring -> edge tests), write briefs (plans, not code).
+2. Slice into local tasks (100-300 changed lines in 1-2 files, wave order types -> red acceptance tests -> logic -> wiring -> edge tests), write briefs (plans, not code).
 3. Run one wave, read `lc digest`, handle failures, apply, prove with the real checks, then the next wave.
 4. Report to the user (ref/HANDOFF-REPORT.md).
 

@@ -5,6 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { parseGpuCsv, parseComputeApps, decodeTpsFromLog, countLogHits, taskStatsFromResults, tailFile } from './monitor-probes.mjs'
+import { getSharedSampler } from './metrics-sampler.mjs'
 import { queueState, boardPaths } from './coord.mjs'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
@@ -55,6 +56,14 @@ export function defaultProbes({ home, cfg, repos, run = defaultRun, drift = () =
 
   const fast = async () => {
     try {
+      // Rolling-window averages from the shared sampler (same smoothed numbers as the GUI):
+      // decode tok/s, GPU util and VRAM. Falls back to nvidia-smi below when the sampler
+      // has no gpu data yet.
+      const sm = getSharedSampler(home, cfg).read()
+      const hasGpu = sm.gpuPct != null
+
+      // nvidia-smi only for throttle (the sampler lacks it) or as a fallback for decode
+      // tps / gpu util / VRAM when the sampler has no gpu data.
       const nvidiaSmis = []
       try {
         const out = await run('nvidia-smi', ['--query-gpu=utilization.gpu,memory.used,memory.total,clocks_throttle_reasons.active', '--format=csv,noheader,nounits'], timeoutMs)
@@ -62,16 +71,14 @@ export function defaultProbes({ home, cfg, repos, run = defaultRun, drift = () =
       } catch { nvidiaSmis.push('') }
 
       const parseGpu = nvidiaSmis.find(x => x !== null && x !== undefined && x !== '')
-      if (!parseGpu) return { gpuUtilPct: null, vramUsedMB: null, vramTotalMB: null, vramProcs: [], throttle: [], decodeTps: null, tasksRunning: null, calibUtilPct: null, calibTps: null, maxActiveTasks: null, ctxNow: null, p95TaskCtx: null }
-
-      const gpu = parseGpuCsv(parseGpu)
-      const throttle = gpu.throttle
+      const fallbackGpu = parseGpu ? parseGpuCsv(parseGpu) : null
+      const throttle = fallbackGpu?.throttle ?? []
 
       const apps = await run('nvidia-smi', ['--query-compute-apps=pid,process_name,used_memory', '--format=csv,noheader,nounits'], timeoutMs)
       const procs = apps?.stdout ? parseComputeApps(apps.stdout) : []
 
       const logContent = await tailFile(path.join(home, 'logs', 'server.log'), 512 * 1024)
-      const tps = decodeTpsFromLog(logContent, 5)
+      const logTps = decodeTpsFromLog(logContent, 5)
 
       const q = queueState(home, 600000)
       const tasksRunning = q.entries.filter(e => e.state === 'running').length
@@ -95,12 +102,12 @@ export function defaultProbes({ home, cfg, repos, run = defaultRun, drift = () =
       const ctxNow = cfg?.server?.ctx
 
       return {
-        gpuUtilPct: gpu.gpuUtilPct,
-        vramUsedMB: gpu.vramUsedMB,
-        vramTotalMB: gpu.vramTotalMB,
+        gpuUtilPct: hasGpu ? sm.gpuPct : fallbackGpu?.gpuUtilPct ?? null,
+        vramUsedMB: hasGpu ? sm.vramUsedMB : fallbackGpu?.vramUsedMB ?? null,
+        vramTotalMB: hasGpu ? sm.vramTotalMB : fallbackGpu?.vramTotalMB ?? null,
         vramProcs: procs,
         throttle,
-        decodeTps: tps,
+        decodeTps: hasGpu ? sm.tps : logTps,
         tasksRunning,
         calibUtilPct: calib.utilPct,
         calibTps: calib.tps,

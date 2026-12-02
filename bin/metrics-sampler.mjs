@@ -127,6 +127,7 @@ export function spawnGpuStream() {
   }
   child.on('error', () => {}) // nvidia-smi missing: no crash, stream just stays silent
   child.unref?.()
+  child.stdout?.unref?.() // an open pipe would otherwise keep node (and test runs) alive
   return {
     onLine(cb) {
       const onData = (buf) => {

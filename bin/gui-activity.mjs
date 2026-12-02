@@ -11,6 +11,7 @@ import { workerLocal } from './gui-fleet.mjs';
 import * as fleet from './fleet.mjs';
 import { decodeTpsFromLog, totalDecodeTpsFromLog, tailFile } from './monitor-probes.mjs';
 import { createRecordReader, rememberWaves } from './gui-activity-records.mjs';
+import { getSharedSampler } from './metrics-sampler.mjs';
 
 const INTERVAL = 5_000;
 const MAX_AGE = 12 * 60 * 60 * 1000; // same ticket lifetime as lc coordination
@@ -35,20 +36,22 @@ function scheduler(home) {
   return { entries, cap, worker, cfg, availability: serviceStatus(home, localPolicy(cfg, home)), hold: hold ? String(hold.reason || 'Draining').slice(0, 160) : null };
 }
 
+const sharedSamplers = new Map();
+function hostSampler(home) {
+  let s = sharedSamplers.get(home);
+  if (!s) {
+    let cfg = {};
+    try { cfg = resolveConfig({ home }); } catch { /* bare home (tests): sampler defaults */ }
+    s = getSharedSampler(home, cfg);
+    sharedSamplers.set(home, s);
+  }
+  return s;
+}
+
 function generationReader() {
-  let previous;
   return home => {
-    const file = path.join(home, 'logs', 'server.log');
-    try {
-      const stat = fs.statSync(file);
-      if (!previous || previous.logAt !== stat.mtimeMs || previous.size !== stat.size) {
-        const tail = tailFile(file, 128 * 1024);
-        // total over all slots (sum of each slot's recent rate); older per-completion mean only when the log has no slot timing lines
-        previous = { logAt: stat.mtimeMs, size: stat.size, tps: totalDecodeTpsFromLog(tail) ?? decodeTpsFromLog(tail, 5) };
-      }
-      // a log untouched for 20 s means nothing is decoding: show 0, not the last reading
-      return { logAt: previous.logAt, tps: Date.now() - previous.logAt > 20_000 ? 0 : previous.tps };
-    } catch { previous = null; return { logAt: null, tps: null }; }
+    const r = hostSampler(home).read();
+    return { tps: r.tps, windowMs: r.windowMs, samples: r.samples };
   };
 }
 
@@ -87,6 +90,12 @@ export function createActivity({ home, root = projectRoot(process.cwd()), now = 
     const { entries, cap, hold, availability, worker, cfg } = queue(home);
     rememberWaves(waves, entries, root);
     const sensors = host.read(), at = now();
+    // Prefer the shared sampler's smoothed local GPU/vRAM/power when it has readings.
+    const s = hostSampler(home).read();
+    if (s.gpuPct !== null) sensors.gpuPct = s.gpuPct;
+    if (s.powerW !== null) sensors.powerW = s.powerW;
+    if (s.vramUsedMB !== null) sensors.vramUsedMB = s.vramUsedMB;
+    if (s.vramTotalMB !== null) sensors.vramTotalMB = s.vramTotalMB;
     if (detailsAt === null || at < detailsAt || at - detailsAt >= 60_000) {
       details = await records(home, root, waves, resultCache);
       detailsAt = at;

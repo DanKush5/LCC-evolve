@@ -32,7 +32,7 @@
       metrics(metric(el, 'Coordinator slots occupied', fmt(data.running) + ' / ' + fmt(data.capacity)),
         metric(el, 'Tasks queued', fmt(data.queued)),
         data.worker && metric(el, 'This PC as fleet worker', data.worker.running ? data.worker.inflight + ' model · ' + data.worker.jobs + ' CPU' : 'Stopped'),
-        !data.remoteOnly && metric(el, 'Total decode speed', fmt(data.generation.tps, ' tok/s'), 'All slots combined (sum of per-slot rates, last 3 s) · log updated ' + when(data.generation.logAt))),
+        !data.remoteOnly && metric(el, 'Total decode speed', fmt(data.generation.tps, ' tok/s'), 'Total decode speed (all slots, ' + (data.generation?.windowMs ? Math.round(data.generation.windowMs / 1000) + ' s avg' : 'avg') + ')')),
       section('Host resources', el('p', { class: 'activity-muted' }, 'Five-minute averages · sampled every 5 seconds since ' + when(data.sampledSince)),
         metrics(sensor('CPU utilization', 'cpuPct', '%'), sensor('RAM used', 'ramGiB', ' GiB'),
           sensor('Busiest GPU utilization', 'gpuPct', '%'), sensor('Total VRAM used', 'vramGiB', ' GiB'))),

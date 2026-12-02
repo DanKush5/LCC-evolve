@@ -1,6 +1,6 @@
 # Calling the architect
 
-The architect ({{ARCHITECT}}) is spawned FRESH by the manager for every batch (a resumed architect re-reads its whole growing context on each call; a fresh one reads only the state files). Resume the recorded agent (Claude Code: `SendMessage`; Codex: the same `lc-architect` child) only for a follow-up inside the same batch while its reported context is under ~150k. The manager spawns it with "read ARCHITECT-STATE.md, DECISIONS.md, WAVES.md, MANAGER-STATE.md, then answer BATCH-NN". The state files are defined in ref/STATE-FILES.md.
+The architect ({{ARCHITECT}}) is spawned FRESH by the manager for every batch (a resumed architect re-reads its whole growing context on each call; a fresh one reads only the state files). It is spawned fresh for every follow-up too (never resumed, no resume window), as the `architect` agent type (5-minute cache). The manager spawns it with "read ARCHITECT-STATE.md and the BATCH-NN file, `rg` the decision ids it names (never DECISIONS.md or the manager log whole), then answer BATCH-NN". A retraction needs no architect call: the manager stops the pending call and records the retraction itself. The state files are defined in ref/STATE-FILES.md.
 
 ## Intake: the only time the owner answers
 
@@ -47,6 +47,6 @@ If evidence is missing, name the exact file/range or command; the manager gets i
 - **STEERING.md** (< 2 KB): shared lead steering.
 - **FINAL-REVIEW.md**: reviewed ref, verdict, evidence, each finding with file, owner and recheck.
 
-**Restart (context).** Every batch ends with ARCHITECT-STATE.md refreshed, since the next batch goes to a fresh architect. If a same-batch follow-up pushes you past ~150k, finish the batch, refresh ARCHITECT-STATE.md (rewritten, complete enough to resume from alone) and say "restart me" in the reply. The manager then spawns a fresh architect from ARCHITECT-STATE.md, PLAN.md, DECISIONS.md and WAVES.md (the mechanism of ref/STATE-FILES.md); do not keep working past the limit. Wait only with `lc wait`, never with sleep loops or polls.
+**Context.** Refresh ARCHITECT-STATE.md at the end of every reply (rewritten, complete enough for a fresh architect). Wait only with `lc wait`, never with sleep loops or polls.
 
 Reply to the manager with only: decision IDs, WAVES.md entries added, leads to resume or stop, output paths.
