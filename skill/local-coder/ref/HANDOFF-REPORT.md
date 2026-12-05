@@ -18,7 +18,7 @@ Written BEFORE each wave and updated after the digest: per item wave dir, result
 0. First line: `RESULT: <status> | contracts: <unchanged|changed C#> | acceptance: <passed>/<total> | typecheck: <n> errors | handoff: <path or none>`.
 Use DONE, BLOCKED or ESCALATION by default. An explicitly architect-led brief also permits PARTIAL at its checkpoints.
 
-1. Status, why. 2. Built vs acceptance. 3. Contract use/proposals. 4. Deviations/decisions. 5. Verification commands + results. 6. Files touched, 1-3 spot-check places. 7. Risks, BLOCKED items with owner. 8. Delegation ledger (`lc audit`, hand edits with the exception used, run count). 9. Cleanup; extra claims. 10. Process feedback (max 5 lines). No history summaries.
+1. Status, why. 2. Built vs acceptance: a table, one row per numbered brief item or Done-when line: `item | done/missing | evidence (file:line or check output line)`; a `missing` row states why. 3. Contract use/proposals. 4. Deviations/decisions. 5. Verification commands + results. 6. Files touched, 1-3 spot-check places. 7. Risks, BLOCKED items with owner. 8. Delegation ledger (`lc audit`, hand edits with the exception used, run count). 9. Cleanup; extra claims. 10. Process feedback (max 5 lines). No history summaries.
 
 ## Boundaries
 Edit only your ownership list. Contracts in your brief are fixed: if wrong, finish the rest and propose a change. Never weaken/skip tests or thresholds. No commit/push/deploy. Missing tooling: note it in HANDOFF. Project rules (CLAUDE.md/AGENTS.md) override the skill; project cleanup rules (close servers/ports, delete scratch files) are done and reported before ending.

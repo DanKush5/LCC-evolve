@@ -430,5 +430,11 @@
   },
   "park": {
     "maxWaves": 6
+  },
+  "modelCap": {
+    "highCore": 0.85,
+    "highLong": 0.8,
+    "mediumCore": 0.6,
+    "highHard": 0.6
   }
 }

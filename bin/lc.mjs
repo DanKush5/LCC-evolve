@@ -2609,7 +2609,8 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
     const real = meta.allow.map(a => String(a).split('#')[0]).find(x => x.toLowerCase() === f) || f;
     return `In ${real} you may ONLY change code inside the section(s) ${ns.map(n => `"${n}"`).join(', ')} (between their #region and #endregion lines; keep those marker lines). Start with read_file(path="${real}", section="${ns[0]}"). Edits anywhere else in that file are refused.`;
   }).join('\n');
-  const allowLine = meta.allow.length ? `\n\nYou may only edit these files: ${meta.allow.map(a => String(a).split('#')[0]).filter((x, i, l) => l.indexOf(x) === i).join(', ')}${scopeTxt ? '\n' + scopeTxt : ''}` : '';
+  const newFiles = v5.missingAllowPaths(root, meta.allow);
+  const allowLine = meta.allow.length ? `\n\nYou may only edit these files: ${meta.allow.map(a => String(a).split('#')[0]).filter((x, i, l) => l.indexOf(x) === i).map(x => (newFiles.includes(x) ? `${x} (${v5.NEW_FILE_HINT})` : x)).join(', ')}${scopeTxt ? '\n' + scopeTxt : ''}` : '';
   const knowFile = path.join(root, '.lc', 'KNOWLEDGE.md');
   let knowText = '', ruleText = '';
   if (fs.existsSync(knowFile)) {
@@ -2866,6 +2867,7 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
 ${served}
 
 ` : '')
+      + (v5.missingAllowPaths(root, meta.allow).length ? `${v5.missingAllowPaths(root, meta.allow).join(', ')} does not exist yet: ${v5.NEW_FILE_HINT} (FILE: path, <<<<<<< SEARCH with nothing under it, =======, the whole file, >>>>>>> REPLACE). ` : '')
       + (parsed.errors.length ? `Your edit blocks were malformed (${parsed.errors.slice(0, 3).join('; ')}). Each block is exactly: a line "FILE: path", then "<<<<<<< SEARCH", the exact old lines, "=======", the new lines, ">>>>>>> REPLACE". ` : 'Your reply contained no edit blocks. ') + 'Reply NOW with only edit blocks in the FILE: / <<<<<<< SEARCH / ======= / >>>>>>> REPLACE format (plain text, no JSON, no tool calls), then NOTES. SEARCH text must be copied from the code you already saw. If the task cannot be done, reply with no blocks and NOTES: BLOCKED: <why>; if nothing needs changing, NOTES: NOTHING TO CHANGE: <why>.' });
     const f = await chat(cfg, messages, roleCfg, meta, null);
     add(f);
@@ -3719,7 +3721,7 @@ const USAGE = `lc: local coding worker
   lc park [list] | lc unpark <wave> list the parked review backlog / end a park after reviewing (lc show + lc apply per task)
   lc config [get|set|unset|lock|unlock|profile|path|validate|import]   view/edit settings (user.json); plain = summary with sources
   lc capacity                            how many leads / parallel waves / tasks per wave this machine supports, with sources
-  lc calibrate [--quick] [--minutes N]   tune server settings (parallel, ctx, batch, KV cache, threads) for this GPU/RAM; or use lc gui
+  lc calibrate [--quick] [--minutes N] [--measure]   tune server settings (parallel, ctx, batch, KV cache, threads) for this GPU/RAM; or use lc gui
   lc gui | lc ui [--no-open] [--detach] [--shortcut]   persistent live activity, availability, settings and calibration in the browser (local only)
   lc setup skills                   render the harness skill files (setup.ps1 does the rest of the setup)
   lc stats --draft [--since 7d] [--by type|role] [--backfill] [--json]  draft ledger (state/draft-ledger.jsonl): per task type acceptance, kept ratio, Claude tokens and local seconds per kept line; written at lc release --all
@@ -3803,7 +3805,7 @@ Tasks live under <project>/.lc/ (auto-excluded from git).`;
 
 async function main(argv) {
   // Flags that take a value consume the next argument; everything else that is not --x is positional.
-  const VALUE_FLAGS = new Set(['detail', 'session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept', 'until', 'by', 'edit', 'budget', 'more']);
+  const VALUE_FLAGS = new Set(['detail', 'session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept', 'until', 'by', 'edit', 'budget', 'more', 'model', 'base-url', 'claude-ref']);
   for (const f of ['on', 'pull']) VALUE_FLAGS.add(f); // fleet-hooks
   const dd = argv.indexOf('--');
   const tail = dd >= 0 ? argv.slice(dd + 1) : [];
@@ -4934,6 +4936,11 @@ async function main(argv) {
       await new Promise(r => setTimeout(r, 2000));
     }
   }
+  if (cmd === 'tier') {
+    const { activeTier, tierReadLine } = await import('./tier.mjs'); const t = activeTier(cfg, cfgm.readCatalog(HOME));
+    console.log(`capability: ${t.tier} (${t.from})\n${tierReadLine(t.tier)}\nmeasure a running model: lc model measure [--model id] [--force]`); return 0;
+  }
+  if (cmd === 'model' && args[0] === 'measure') { const { measure } = await import('./modelcap.mjs'); return measure({ home: HOME, cfg, flags, node: process.execPath }); }
   if (cmd === 'claim' || cmd === 'release' || cmd === 'board') {
     const root = repoRoot(path.resolve(flag('root', process.cwd())));
     ensureLcDir(root);

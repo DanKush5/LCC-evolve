@@ -1,0 +1,4 @@
+# Superseded 2026-11-09 by LEAD.md (tier high: tiers/high/LEAD.md)
+This stub only keeps old brief references resolving. HARD RULE: follow your parent session's hand-back protocol (LEAD.md rule 0).
+Brief style (loop v5, loose): say WHAT and WHERE, not HOW: the section goal, owned files/regions, done-when commands, 2-3 sentences of review criteria; pin only interfaces others depend on. The writer explores the repo itself.
+Every brief carries a Slices table (slice, files/region, task type, route, Done-when command): see tiers/high/ref/BRIEFS.md. Tasks are feature slices up to ~800-1000 changed lines; fold anything under ~100 lines into a neighbour task or do it directly. Tests stay {{CHECKER}}-written or {{CHECKER}}-reviewed and mutation-checked while the capability card rates test-writing BAD.

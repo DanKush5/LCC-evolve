@@ -24,9 +24,12 @@ check: +<focused test command> retry
 ---
 # Retry with backoff
 ## Goal / ## Plan (numbered, files and functions) / ## Fixed / ## Use / look at / ## Review (2-3 sentence pass criteria for the checker group pass, ref/LOOP.md) / ## Done when
+Pattern: <one existing repo file the writer should imitate (style, imports, test harness), or none>
 ```
+Always give the `Pattern:` line (a sibling file of the same kind; first-try pass rate was about 3x higher with a named example file).
 
 ## Rules that matter
+- A browser-check task names exact selectors/ids and the step sequence; no "discover the surfaces". A multi-file text/catalogue pass pins the wording rule; one entry shaped like its neighbour is fine.
 - ACCEPTANCE FIRST: the brief's acceptance cases (inputs -> expected outputs, edge cases) become a tester task BEFORE logic; red against stubs, then the `check:` of every logic task. Never edit these tests to pass (a sim-vs-code conflict is decided by the brief; a wrong test goes to the architect).
 - BRIEF LINT: before a NEW subsystem, a replace-task or after one failure, run ONE background `lc ask "<task path>: list every name, path, signature or behaviour you would have to invent or guess"`; add each answer to "Fixed"/"Use". Never ask what HANDOFF already says.
 - A task that REPLACES code says "replace X; delete the old one in this task". Removal/rename: `lc where '<old literal>'` first, every referencing file in `allow:`.

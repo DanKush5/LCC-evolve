@@ -140,11 +140,23 @@ export function groupPromptText(skill, items, { maxDiffChars = 60000, intent = '
   return `${skill}\n\n# Group of ${items.length} task(s)\nAll drafts below are ALREADY applied in your working copy (shared tree). Review each, fix what is wrong by editing the files, re-run \`node .lcv/check.mjs\`. Task names are exact; use them in the verdict lines.\n\n${intentBlock(intent)}${sec}\n`;
 }
 const VERDICT_RE = /^[ \t>*#-]*TASK[ \t]+([\w.\-]+)[ \t]*:[ \t]*(PASS|FIXED|ESCALATE)\b[ \t]*[-:]?[ \t]*(.*)$/gim;
-// -> Map name -> {result: PASS|FIXED|ESCALATE|NONE, note}
+// -> Map name -> {result: PASS|FIXED|ESCALATE|NONE, note, cat}; cat is one of REPAIR_CATEGORIES ('unknown' when the line has none/an invalid one, '' when there is no verdict line)
+export const REPAIR_CATEGORIES = ['syntax', 'import', 'css-a11y', 'logic', 'test-runtime', 'spec-gap', 'none'];
+const CAT_RE = /[\[(]?\bCATEGORY:[ \t]*([A-Za-z-]+)[\])]?[ \t]*/i;
 export function parseGroupVerdicts(text, names) {
-  const out = new Map(names.map(n => [n, { result: 'NONE', note: '' }]));
-  for (const m of String(text || '').replace(/\r\n/g, '\n').matchAll(VERDICT_RE)) if (out.has(m[1])) out.set(m[1], { result: m[2].toUpperCase(), note: m[3].trim().slice(0, 500) });
+  const out = new Map(names.map(n => [n, { result: 'NONE', note: '', cat: '' }]));
+  for (const m of String(text || '').replace(/\r\n/g, '\n').matchAll(VERDICT_RE)) if (out.has(m[1])) {
+    const cm = CAT_RE.exec(m[3]), c = cm ? cm[1].toLowerCase() : '';
+    out.set(m[1], { result: m[2].toUpperCase(), note: (cm ? m[3].replace(CAT_RE, '') : m[3]).replace(/^[ \t]*[-:][ \t]*/, '').trim().slice(0, 500), cat: REPAIR_CATEGORIES.includes(c) ? c : 'unknown' });
+  }
   return out;
+}
+// Line delta of a Haiku repair: lines added / removed going from the writer draft (a) to the post-Haiku text (b) (multiset of lines, so moves cost 0). Pure.
+export function lineDelta(a, b) {
+  const bag = new Map(); for (const l of String(a ?? '').split('\n')) bag.set(l, (bag.get(l) || 0) + 1);
+  let add = 0; for (const l of String(b ?? '').split('\n')) { const n = bag.get(l) || 0; if (n > 0) bag.set(l, n - 1); else add++; }
+  let del = 0; for (const n of bag.values()) del += n;
+  return { add, del };
 }
 // groups of related diffs: one group per wave folder, split at `max` tasks. entries: [{dir, name}]
 export function groupBatches(entries, max = 5) {
@@ -193,4 +205,13 @@ export function v5Totals(results) {
   }
   t.groups = g.size;
   return t;
+}
+
+// ---------- NEW FILE marking (loop-review P2, D98) ----------
+// Allowed paths (no glob, #region stripped) that do not exist yet under root: the writer must CREATE them (empty SEARCH), not edit them.
+export const NEW_FILE_HINT = 'NEW FILE: create it with an empty SEARCH and the whole file in REPLACE';
+export function missingAllowPaths(root, allow, exists = p => fs.existsSync(p)) {
+  const out = [];
+  for (const a of allow || []) { const rel = String(a).replace(/#[^/]*$/, ''); if (!rel || /[*?]/.test(rel) || out.includes(rel)) continue; if (!exists(path.resolve(root, rel))) out.push(rel); }
+  return out;
 }

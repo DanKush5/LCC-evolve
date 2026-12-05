@@ -1,4 +1,3 @@
-<!-- template: {{LC_HOME}} is the lc install folder; seed the RESULTS LOG with your own first runs -->
 # MODEL-EVAL: what to run whenever the local model changes (or lc's loop changes)
 
 Goal: decide cheaply (about 1-2 hours of GPU, mostly unattended) whether a new model or setting is a safe drop-in, what
@@ -23,7 +22,7 @@ RESULTS LOG at the bottom. Keep the model-specific numbers in the log, not in th
 - Rollback: copy config.json to `state/backup-pre-<model>-<date>/` BEFORE switching.
 
 ## 2. Speed replay (bench-real set, 5 min quiet GPU)
-`node bench-real.mjs run --n 9 --label <model> --set {{LC_HOME}}/state/set-v4-16k.json` (n9, 3 rounds, teacher forced, think on).
+`node bench-real.mjs run --n 9 --label <model> --set state/set-v4-16k.json` (n9, 3 rounds, teacher forced, think on).
 Record total tok/s, decode tok/s per task, prompt tok/s, VRAM. Acceptable: within about 10% of the previous model.
 (`state/ornith-cmp-report.md` shows the combined speed + 4-task harness that did this on 2026-11-25.)
 
@@ -33,7 +32,7 @@ Run the 4-task check (coder, tester, scout, think-off coder: see `state/ornith-c
 real verdict comes from step 4 over the next waves.
 
 ## 4. Loop-structure questions (from real waves, no extra GPU)
-Questions Q1-Q12 are in `<repo>/.lc/<job>/LOOP-QUESTIONS.md` (copy to the new wave dir). Measure from each wave's
+Questions Q1-Q12 are in `<repo>/.lc/wave6-1125/LOOP-QUESTIONS.md` (copy to the new wave dir). Measure from each wave's
 `*.episode.json` / `*.result.json` / `state/loopv4-log.jsonl`; a read-only analyst does it after the first leads report:
 Q1 first-try quality (candidate 1 passes checks and review in round 0), Q2 candidates 1 vs 2 (how often does candidate 2
 win?), Q3 reviewer precision, Q4 judge value, Q5 Haiku triggers (`haikuWhy` in the log: on 2026-11-25 "judge confidence
@@ -44,7 +43,7 @@ Controlled A/B (only with no leads running): bench-replay a fixed set with candi
 think off/on/budget, brief detailed vs goal-only, task size 300 vs 700 lines.
 
 ## 5. Claude-job replacement tests (replay script, 15-40 min)
-Script and inputs: `state/model-eval/replay.mjs` + `inputs/` (kept for re-runs; `node replay.mjs build` rebuilds the
+Script and inputs: `state/model-eval-1125/replay.mjs` + `inputs/` (kept for re-runs; `node replay.mjs build` rebuilds the
 inputs from the current logs, read-only). Jobs: Haiku triage (10 real round-1 decisions from loop v2), Haiku
 finding-dedupe card (3 qa-card cases with regexes), Haiku librarian (A: 6 real pending proposals Haiku left alone;
 B: 8 proposals Haiku rejected, with the 156-rule catalogue = ~28k prompt tokens each).
@@ -69,4 +68,27 @@ let a loop-tuner apply step-4 changes (LOOP-TUNER.md); re-check after 2-3 waves 
 ## RESULTS LOG (one row per model per test, dated; details linked)
 | date | model | test | result | detail |
 |---|---|---|---|---|
-| YYYY-MM-DD | <model> <quant> | speed replay / 4 real lc tasks / Claude-job replay / live waves | <numbers> | <verdict or link> |
+| 2026-11-22 | Qwen3.5-9B Q4_K_M | live waves (3 leads, loop v4, library v2) | 19 OK / 4 ESC of 23 runs; 46 candidates, 49 fix rounds; judge patched 3; Haiku in 9 runs; 0/195 rule citations; 62% prompt-cache hit | dev-notes/reports/lc-v4-first-live-run.md |
+| 2026-11-25 | Qwen3.5-9B | speed replay n9 set-v4-16k | 182.4 tok/s total, 39.6 decode/task, 2029 prompt tok/s, VRAM 11.2 GB | FINDINGS section 0 |
+| 2026-11-25 | Qwen3.5-9B | 4 real lc tasks | 4/4 pass, 33.7k tok, 321 s, 3 fix rounds, think-off task 820 tok | state/ornith-cmp-report.md |
+| 2026-11-25 | Ornith-1.5-9B | speed replay n9 set-v4-16k | 173.3 tok/s (-5%), 34.5 decode/task, 1982 prompt tok/s, VRAM 11.5 GB | FINDINGS section 0 |
+| 2026-11-25 | Ornith-1.5-9B | 4 real lc tasks | 4/4 pass, 25.8k tok (-23%), 208 s, 1 fix round, think-off task 420 tok | state/ornith-cmp-report.md |
+| 2026-11-25 | Ornith-1.5-9B | Claude-job replay: Haiku triage (10 real, think off / on) | action label = Claude's: 4/10 off, 6/10 on; usable JSON 4/10 off, 5/10 on; patch blocks usually malformed (JSON objects instead of SEARCH/REPLACE text); 181 / 3087 out tok | KEEP CLAUDE (and loop v2 triage is retired) |
+| 2026-11-25 | Ornith-1.5-9B | Claude-job replay: finding-dedupe card (3 cases x2) | think off 0/6 pass (73 tok, 4 s); think on 4/6 (types 2/2, volume 2/2, batch 0/2; 1079 tok, 49 s); Haiku proxy 2026-11-24: batch FAIL, types/volume flaky | REPLACE WITH FALLBACK (think on + id-coverage check, else Haiku) |
+| 2026-11-25 | Ornith-1.5-9B | Claude-job replay: librarian A (6 pending Haiku left) / B (8 Haiku rejects) | think off: rejects 7/8 like Haiku, accepts all 6 of A; think on: rejects 5/8, accepts/merges 3 of B and 3 of A; valid JSON 4/4; ~28k prompt tok; 27 s off / 170 s on | KEEP CLAUDE (local only as reject pre-filter) |
+| 2026-11-25 | Ornith-1.5-9B | Haiku verifier, chat review, leads | not testable by replay (shell/edits, no logged outputs, multi-hour agents) | step 4 Q5/Q11 |
+(replay run on a busy server: ~7 tok/s per request, 36 calls total; label `ornith` in state/model-eval-1125/results.jsonl)
+
+| date | model | test | result | detail |
+|---|---|---|---|---|
+| 2026-11-26 | Ornith-1.5-9B, loop v5 | live wave (Crown-Hearth, 3 leads, 2.1 h) | 14 task results: 10 OK / 4 ESCALATE (2 writer format/NOOP, 1 wrong sim, 1 browser BLOCKED); ~380 changed lines landed (~175/h); ~1.0k local tok per landed line incl. failed runs (v4 night 5-7k); Haiku group pass FIXED 9 of 10 drafts, ~$0.08 total; mean slot concurrency 1.27, 0% of time with >= 6 busy | dev-notes/reports/199-loop-analyst.md |
+| 2026-11-25 | Ornith-1.5-9B, loop v4 | live wave night (4 leads) | ~130 lines in 3 h (~43/h), 5-7k local tok per landed line; mean concurrency 2.29 | dev-notes/reports/199-loop-analyst.md |
+| 2026-11-26 | Ornith-1.5-9B, loop v5 + pipelined group pass | live waves 19:00-21:14Z (Crown-Hearth: balance, qa-sweep, tutorial; qa-ui excluded) | 17 task results: 7 OK / 10 ESCALATE-class (5 no draft after 36-38 tool calls: malformed/prose/TRUNCATED/BLOCKED; 4 drafts Haiku-FIXED but a check still failing; 1 wrong-sim); 548 lines landed (qa-sweep 519 in ~0.7 h = ~740/h; balance 23; tutorial 6), ~960 local tok per landed line (199: ~1.0k); median task 20 min (199: 9); mean slots busy ~3.4 upper bound (199: 1.27); Haiku groups 6, FIXED 8 / ESCALATE 1 / PASS 0, ~$0.45 (one balance group $0.345; 199: $0.08); 0 NOOP | dev-notes/reports/207-loop-analyst2.md |
+| 2026-11-27 | Ornith-1.5-9B | bench-v5 study, 26 real replayed tasks, Haiku off (EXPERIMENTS.md) | raw drafts 11/26 accepted; small fixes 3/3, App regions 3/3, UI edits 2/2, new modules 2/4, probes 1/4, sims/tests 0/4, text 0/2, sweeps 0/2, AI logic 0/2; Haiku repair 19/25 for $0.48 | EXPERIMENTS.md |
+| 2026-11-27 | Qwen3.5-9B | bench-v5 subset of 7 (same tasks) | raw 1/7 vs Ornith 5/7; tokens -12%; Haiku repair cost equal. Keep Ornith | EXPERIMENTS.md |
+
+## Result: Qwen4-35B-A3B UD-IQ2_XXS (2026-12-05)
+- Serving (12 GB RTX 5070): 1 slot, -c 81920, q4_0 KV, --n-cpu-moe 1, -ot token_embd.weight=CPU, --lazy-mode auto, no MTP. ~108-114 tok/s decode, ~2900 tok/s prompt, no spill (spill guard: tools/q4-trial.ps1, tools/q4-probe.ps1). 2 slots (nc2) gave +10% total but sits at the 11.85 GB spill ceiling; 2 slots with nc1 spills.
+- Battery (eval/run.mjs, 23 cases x2): Haiku 44/46, Qwen4 low 38/46, Qwen4 high (weak jobs only) 12/16.
+- REPLACE: fix, edit, review, scout, text, dedupe, summarize, longctx, constraint. FALLBACK: module (100% at think high). KEEP CLAUDE: tests (0-25%), triage (50%, same as Haiku), logic (50% low, 100% high).
+- Routing applied: review, dedupe, summarize -> local (fallback Claude) in state/routing.local.json. Triage not routed.

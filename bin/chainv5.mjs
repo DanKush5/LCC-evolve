@@ -41,6 +41,7 @@ export function logLoopRow(home, res, ctx) {
       t: new Date().toISOString(), task: path.basename(String(res.task || ctx.task || ''), '.md'), wave: ctx.wave, root: ctx.root, agent: ctx.agent || '', role: ctx.role || '',
       stage: h ? 'haiku' : 'writer', status: res.status, rounds: 1 + (v5i.fixRounds || 0), fixRounds: v5i.fixRounds || 0,
       haikuCalls: res.v3?.haiku?.calls || 0, haikuWhy: h ? [h.auto || h.verdict].concat(h.edited ? ['edited'] : []).filter(Boolean) : [],
+      ...(h && h.cat !== undefined ? { haikuCat: h.cat || 'unknown', repairAdd: h.repairAdd || 0, repairDel: h.repairDel || 0 } : {}),
       seconds: res.seconds, add: res.add, del: res.del, haikuCost: res.v3?.haiku?.cost || 0, state: v5i.state || '',
     };
     fs.mkdirSync(path.join(home, 'state'), { recursive: true });
@@ -77,7 +78,7 @@ export function stage(D, taskFile, root, agent, meta, commands, info) {
     task: taskFile, root, role: meta.role, allow: meta.allow, agent, status, error: info.error, notes: status === 'OK' ? (note || '').slice(0, 600) : '',
     files: files.map(f => ({ rel: f.rel, existed: f.exists, origSha: v3.sha1(f.origRaw), staged: path.relative(path.dirname(taskFile), path.join(p.work, 'b', f.rel)) })),
     edits, blocks: edits.length, add, del, errors: [], applied: false,
-    tokens: info.tokens || 0, tps: w.tps, seconds: info.seconds || 0, writerSeconds: info.writerSeconds || 0, toolCalls: w.toolCalls, filesRead: w.filesRead, explore: w.explore, think: w.think, memUsed: w.memUsed,
+    run: info.run, promptTokens: info.promptTokens || 0, tokens: info.tokens || 0, tps: w.tps, seconds: info.seconds || 0, writerSeconds: info.writerSeconds || 0, toolCalls: w.toolCalls, filesRead: w.filesRead, explore: w.explore, think: w.think, memUsed: w.memUsed,
     ...(status === 'OK' ? {
       checks: { spec: { verdict: 'PASS', findings: [] }, bugs: { verdict: 'PASS', findings: [] } },
       verify: { pass: true, rounds: 1, fixRounds: info.v5?.fixRounds || 0, focus: commands.length ? 'lc checks (typecheck baseline diff + task checks)' : 'none', results: c3.ckBrief(chk) },
@@ -108,10 +109,10 @@ export async function runChain(D, cfg, taskFile, root, agent, P, opts = {}) {
   const waveDir = path.dirname(taskFile);
   const v5dir = path.join(waveDir, '.v5');
   fs.mkdirSync(v5dir, { recursive: true });
-  const log = [], lt = { tokens: 0, seconds: 0, calls: 0, compact: { n: 0, saved: 0, pressure: 0 } };
-  const addL = r => { if (r) { lt.tokens += r.tokens || 0; lt.seconds += r.seconds || 0; lt.calls++; lt.compact.n += r.compactions || 0; lt.compact.saved += r.compactTokensSaved || 0; lt.compact.pressure += r.pressureCompactions || 0; } };
+  const log = [], lt = { tokens: 0, promptTokens: 0, seconds: 0, calls: 0, compact: { n: 0, saved: 0, pressure: 0 } };
+  const addL = r => { if (r) { lt.tokens += r.tokens || 0; lt.promptTokens += r.promptTokens || 0; lt.seconds += r.seconds || 0; lt.calls++; lt.compact.n += r.compactions || 0; lt.compact.saved += r.compactTokensSaved || 0; lt.compact.pressure += r.pressureCompactions || 0; } };
   const brief = v3.briefSummary(meta, body, { commands });
-  const finish = (info) => stage(D, taskFile, root, agent, meta, commands, { home: P.home, tokens: lt.tokens, seconds: (Date.now() - t0) / 1000, writerSeconds: lt.seconds, writerCalls: lt.calls, compact: lt.compact, log, ...info });
+  const finish = (info) => stage(D, taskFile, root, agent, meta, commands, { home: P.home, run: new Date(t0).toISOString(), promptTokens: lt.promptTokens, tokens: lt.tokens, seconds: (Date.now() - t0) / 1000, writerSeconds: lt.seconds, writerCalls: lt.calls, compact: lt.compact, log, ...info });
 
   const ab = v4.attemptBudget(meta, opts.history, { ...v4.V4_DEFAULTS, maxAttempts: o5.maxAttempts });
   if (ab.exhausted) return finish({ status: 'ESCALATE', note: v4.budgetNote(ab), v5: { fixRounds: 0, state: 'budget' } });
@@ -290,10 +291,11 @@ async function onePass(D, cfg, P, batch, gid, root, agent, log) {
       const share = 1 / batch.length;
       const hshare = { calls: +share.toFixed(3), turns: +(hz.turns * share).toFixed(2), cost: +(hz.cost * share).toFixed(5), ...Object.fromEntries(Object.entries(hz.usage).map(([k, x]) => [k, Math.round(x * share)])) };
       const prevV5 = b.r.v5 || {};
+      let rAdd = 0, rDel = 0; for (const rel of rels) { const d = v5.lineDelta(beforeBy.get(rel), byRel.get(rel)?.curRaw); rAdd += d.add; rDel += d.del; }
       const upd = stage(D, b.r.task, root, agent, meta, commands, {
-        home: P.home, files, status, note, checks: ck, tokens: b.r.tokens, seconds: b.r.seconds, writerSeconds: b.r.writerSeconds, writerCalls: b.r.v3?.writerCalls, log: [...(b.r.v3?.log || []), `haiku group ${gid}: ${v.result}${edited ? ' (edited)' : ''}`],
+        home: P.home, run: b.r.run, promptTokens: b.r.promptTokens, files, status, note, checks: ck, tokens: b.r.tokens, seconds: b.r.seconds, writerSeconds: b.r.writerSeconds, writerCalls: b.r.v3?.writerCalls, log: [...(b.r.v3?.log || []), `haiku group ${gid}: ${v.result}${edited ? ' (edited)' : ''}`],
         writer: { tps: b.r.tps, toolCalls: b.r.toolCalls, filesRead: b.r.filesRead, explore: b.r.explore, think: b.r.think }, form: b.r.v3?.form, hz: { calls: hshare.calls, turns: hshare.turns, cost: hshare.cost, usage: Object.fromEntries(Object.entries(hshare).filter(([k]) => ['input', 'cacheRead', 'cacheWrite', 'output'].includes(k))) },
-        v5: { ...prevV5, haiku: { verdict: v.result, note: v.note, group: gid, edited, startedAt, endedAt, turns: hz.turns, ...(h.capped ? { capped: h.capped } : {}), stray: stray.length ? stray.slice(0, 5) : undefined }, state: status === 'OK' ? 'settled' : 'unsettled' },
+        v5: { ...prevV5, haiku: { verdict: v.result, note: v.note, cat: v.cat || 'unknown', repairAdd: rAdd, repairDel: rDel, group: gid, edited, startedAt, endedAt, turns: hz.turns, ...(h.capped ? { capped: h.capped } : {}), stray: stray.length ? stray.slice(0, 5) : undefined }, state: status === 'OK' ? 'settled' : 'unsettled' },
       });
       Object.assign(b.r, upd);
     }

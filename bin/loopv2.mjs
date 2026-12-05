@@ -224,7 +224,7 @@ export function setClaudeRunner(fn) { runner = fn; }
 export async function claudeCall(prompt, o) {
   if (runner) return runner(prompt, o);
   const { runAgent } = await import('./agentcli.mjs');
-  return runAgent({ role: 'checker', harness: 'claude-code', prompt, cwd: o.cwd || process.cwd(), model: o.model || 'haiku', timeoutMs: (o.timeoutSec || 180) * 1000, tools: 'none' });
+  return runAgent({ role: 'checker', job: o.job || 'triage', harness: 'claude-code', prompt, cwd: o.cwd || process.cwd(), model: o.model || 'haiku', timeoutMs: (o.timeoutSec || 180) * 1000, tools: 'none' });
 }
 
 // ---------- summary (lc settle) ----------

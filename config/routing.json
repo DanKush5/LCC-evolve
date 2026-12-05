@@ -1,0 +1,8 @@
+{
+  "$comment": "Job routing defaults (see bin/route.mjs). Unlisted jobs run on their default Claude agent. This machine's overrides go in state/routing.local.json (written by `lc eval route --apply`).",
+  "backends": {
+    "claude-checker": { "kind": "claude", "agent": "checker" },
+    "local": { "kind": "local", "baseUrl": "http://127.0.0.1:8088/v1", "think": "low", "maxTokens": 8000, "temperature": 0.3, "timeoutSec": 300 }
+  },
+  "routes": {}
+}

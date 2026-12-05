@@ -4,10 +4,12 @@ import { readUser, resolveConfig } from './config.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import os from 'node:os';
+import { chainMeasure, realEffects } from './calchain.mjs';
 const run = promisify(execFile);
 let _cache = null;
 
-export function createCalibrator(home) {
+// deps (tests): { chain, serverUp, ensureServer, measureFn } replace the real server/eval effects.
+export function createCalibrator(home, deps = {}) {
   const state = {
     state: 'idle',
     mode: null,
@@ -20,7 +22,25 @@ export function createCalibrator(home) {
     controller: null,
     running: false,
     samples: [],
+    measure: null,
+    measureCtl: null,
   };
+  // One button: after a calibration ends, the capability test runs directly after it (only when it succeeded).
+  // The measure never changes or undoes the saved calibration; its own failure is shown as measure.state = 'error'.
+  async function afterCalibration(cal) {
+    const ctl = new AbortController();
+    const m = { state: 'running', msg: '', steps: [], capability: null, measured: null, error: null };
+    state.measure = m; state.measureCtl = ctl;
+    const real = deps.serverUp && deps.ensureServer && deps.measureFn ? {} : await realEffects(home);
+    const r = await (deps.chain || chainMeasure)({
+      calibration: cal, signal: ctl.signal,
+      serverUp: deps.serverUp || real.serverUp, ensureServer: deps.ensureServer || real.ensureServer, measureFn: deps.measureFn || real.measureFn,
+      onStatus: s => { m.msg = s.msg; m.steps.push(s.msg); },
+    }).catch(e => ({ state: 'error', error: String(e.message || e) }));
+    state.measure = { ...m, state: r.state, capability: r.capability || null, measured: r.measured || null, error: r.error || null, msg: m.msg };
+    state.measureCtl = null;
+  }
+  const measuring = () => state.measure?.state === 'running';
 
   async function available() {
     if (_cache) return true;
@@ -34,10 +54,10 @@ export function createCalibrator(home) {
     }
   }
 
-  async function start({ mode, minutes, consent }) {
+  async function start({ mode, minutes, consent, measure = true }) {
     if (mode === 'sweep' && consent !== true) return {status:400,body:{error:'Confirm the high-load sweep first'}};
     if (resolveConfig({home}).fleet?.enabled && resolveConfig({home}).fleet.useLocal === false) return {status:409,body:{error:'Calibrate each worker locally'}};
-    if (state.running) return { status: 409, body: { error: 'calibration already running' } };
+    if (state.running || measuring()) return { status: 409, body: { error: state.running ? 'calibration already running' : 'capability test still running' } };
     if (!(await available())) return { status: 503, body: { error: 'calibration is not installed' } };
     if (mode !== 'quick' && mode !== 'sweep') return { status: 400, body: { error: 'mode must be quick or sweep' } };
     const mins = Number(minutes ?? 30);
@@ -50,6 +70,7 @@ export function createCalibrator(home) {
     state.best = null;
     state.result = null;
     state.error = null;
+    state.measure = null;
     state.controller = new AbortController();
     state.running = true;
     const onProgress = (progress) => {
@@ -84,11 +105,12 @@ export function createCalibrator(home) {
       if (state.controller !== ctl) return; // aborted meanwhile
       state.running = false;
       state.controller = null;
-      if (ctl.signal.aborted) { state.state='aborted';state.error ||= 'Stopped by user';return; }
+      if (ctl.signal.aborted) { state.state='aborted';state.error ||= 'Stopped by user'; return; }
       if (!res || res.error) { state.state = 'error'; state.error = (res && res.error) || 'calibration failed'; return; }
       state.result = res;
       state.best = res.values || null;
       state.state = 'done';
+      if (measure !== false) afterCalibration({ state: 'done', error: null }); // fire and forget: never blocks the sampler cleanup
     };
     const onFail = (e) => {
       if (state.controller !== ctl) return;
@@ -104,23 +126,24 @@ export function createCalibrator(home) {
       state.controller.abort();
       state.error = 'Stopped by user';
     }
+    if (state.measureCtl) state.measureCtl.abort();
     return { ok: true };
   }
 
   async function poll(since = 0) {
     const avail = await available();
-    if (!avail) return { state: 'unavailable', mode: null, startedAt: null, events: [], next: 0, best: null, result: null, error: null, available: false };
+    if (!avail) return { state: 'unavailable', mode: null, startedAt: null, events: [], next: 0, best: null, result: null, error: null, available: false, measure: null };
     const saved=readUser(home).calibration;
     const canUndo=!!saved?.id && stage(home,'before')?.id===saved.id;
-    if (state.state === 'idle') return {state:'idle',available:true,events:[],next:0,canUndo,
+    if (state.state === 'idle') return {state:'idle',available:true,events:[],next:0,canUndo,measure:state.measure,
       result:saved && {values:saved.values,score:saved.score,mode:saved.mode,...saved.report}};
     const evts = state.events.map(e => ({ ...e, index: e.index }));
     const filtered = evts.filter(e => e.index >= since);
-    return { canUndo,samples:state.samples, state: state.state, mode: state.mode, startedAt: state.startedAt, events: filtered, next: state.nextIndex, best: state.best, result: state.result, error: state.error, available: true };
+    return { canUndo,measure:state.measure,samples:state.samples, state: state.state, mode: state.mode, startedAt: state.startedAt, events: filtered, next: state.nextIndex, best: state.best, result: state.result, error: state.error, available: true };
   }
 
   function undo() {
-    if (state.running) throw new Error('Wait for calibration to finish');
+    if (state.running || measuring()) throw new Error('Wait for calibration and the capability test to finish');
     undoCalibration(home);state.state='idle';state.result=null;return {ok:true};
   }
   return { start, abort, poll, available, undo };

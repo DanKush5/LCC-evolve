@@ -77,7 +77,13 @@ export function listProfiles(home = HOME) {
   const dir = paths(home).profiles;
   return fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => readJson(path.join(dir, f)));
 }
-export function readCatalog(home = HOME) { const c = readJson(paths(home).catalog, {}); delete c.$comment; return c; }
+// Catalogue = config/models.json (shipped) overlaid per model id by state/models.local.json (machine-local, e.g. measured capability).
+export function readCatalog(home = HOME) {
+  const c = readJson(paths(home).catalog, {}); delete c.$comment;
+  const l = readJson(path.join(home, 'state', 'models.local.json'), {});
+  for (const [id, v] of Object.entries(l)) if (id !== '$comment' && v && typeof v === 'object') c[id] = { ...(c[id] || {}), ...v };
+  return c;
+}
 
 // Last hardware probe written by hwprobe.mjs (state/hw.json); null when never probed.
 export function cachedHardware(home = HOME) { return readJson(paths(home).hwCache, null); }

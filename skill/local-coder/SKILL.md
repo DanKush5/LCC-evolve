@@ -18,6 +18,7 @@ description: For TEDIOUS or LONG coding work a small model does well with guidan
 - Single-session orchestrator: this file (below) plus topic files on demand.
 - LARGE job (~30+ local tasks, 3+ separable sections, multi-session): start the main session on {{LEAD}} and follow MANAGER.md. Use ARCHITECT-MAIN.md only for an explicitly requested architect-led job or continuation.
 - SECTION LEAD (brief starts "Read and follow ...LEAD.md"): read ONLY LEAD.md and your brief, not this file.
+- SKILL TIER (everyone): `lc tier`; for any file prefer tiers/<tier>/<file> when it exists (tiers/README.md: capability low = base files, medium and high = looser tiers; `lc model measure` sets it).
 - Other roles: FINAL-POLISH.md, CHAT-REVIEW.md, PROCESS-TUNER.md, LOOP-TUNER.md. Change log: {{LC_HOME}}/docs/history/CHANGELOG.md. Overview of the topic files: REFERENCE.md.
 
 You are the ORCHESTRATOR and the only one who sees the project. The worker is a small local model (Qwen3.5-9B, many parallel slots) that writes solid code from a precise spec and cannot run commands or ask questions; `lc` runs several candidates per task, checks, reviews and judges them, and stages the result as diffs. Nothing reaches the project until `lc apply`. You spend tokens on judgement; the worker on typing.

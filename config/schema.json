@@ -2188,6 +2188,50 @@
       "advanced": true,
       "example": 6,
       "appliesTo": "next-task"
+    },
+    "modelCap.highCore": {
+      "group": "Loop",
+      "label": "Capability HIGH: core ratio",
+      "help": "lc model measure: core pass rate as a fraction of the Claude reference needed for capability high (with highLong).",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "advanced": true,
+      "example": 0.85,
+      "appliesTo": "next-task"
+    },
+    "modelCap.highLong": {
+      "group": "Loop",
+      "label": "Capability HIGH: long suite",
+      "help": "lc model measure: long-suite pass rate (at some thinking level) needed for capability high.",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "advanced": true,
+      "example": 0.8,
+      "appliesTo": "next-task"
+    },
+    "modelCap.mediumCore": {
+      "group": "Loop",
+      "label": "Capability MEDIUM: core ratio",
+      "help": "lc model measure: core pass rate as a fraction of the Claude reference needed for capability medium; below it is low.",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "advanced": true,
+      "example": 0.6,
+      "appliesTo": "next-task"
+    },
+    "modelCap.highHard": {
+      "group": "Loop",
+      "label": "Capability HIGH: hard suite",
+      "help": "lc model measure: a model that looks HIGH also runs the hard suite; a mean score below this demotes it to medium.",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "advanced": true,
+      "example": 0.6,
+      "appliesTo": "next-task"
     }
   },
   "improve.enabled": {

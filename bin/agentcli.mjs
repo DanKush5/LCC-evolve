@@ -154,7 +154,13 @@ export function parseOutput(harness, stdout, lastMessage) {
 export function childEnv(harness, env = process.env) {
   return harness === 'claude-code' && env.FORCE_PROMPT_CACHING_5M === undefined && env.FORCE_PROMPT_CACHING_1H === undefined ? { ...env, FORCE_PROMPT_CACHING_5M: '1' } : env;
 }
-export async function runAgent({ role = 'checker', prompt, cwd, model, timeoutMs = 180000, tools = 'none', commands = [], harness, maxTurns, maxBudgetUsd }) {
+export async function runAgent({ role = 'checker', job, prompt, cwd, model, timeoutMs = 180000, tools = 'none', commands = [], harness, maxTurns, maxBudgetUsd }) {
+  // job routing (bin/route.mjs): a tool-free job routed to a local backend never reaches the Claude CLI; failure falls through to it
+  if (tools === 'none' && (job || role) && !process.env.LC_NO_ROUTE) {
+    const { tryLocalRoute } = await import('./route.mjs');
+    const routed = await tryLocalRoute(job || role, prompt, { tools, timeoutMs });
+    if (routed) return routed;
+  }
   const resolved = harness ? { harness, model: model || resolveAgent(role).model } : resolveAgent(role);
   const { harness: h, model: m } = resolved;
   if (!h || !m) {

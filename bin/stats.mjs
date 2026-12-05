@@ -42,6 +42,7 @@ export function taskRecord(r, info = {}, now = Date.now()) {
     kind: info.kind || taskKind(r.role),
     queueSec: Math.round(info.queueSec ?? 0),
     runSec: Math.round(r.seconds || 0),
+    run: r.run || '',
     promptTok: r.promptTokens || r.v4?.writerPromptTokens?.reduce?.((a, b) => a + (b || 0), 0) || 0,
     genTok: r.tokens || 0,
     tps: Math.round((r.tps || 0) * 10) / 10,
@@ -90,8 +91,25 @@ export function parseSince(s, now = Date.now()) {
 const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
 // by = 'agent' | 'role' | 'kind'; returns { util, idle, gaps, groups, totals }
+// One logical row per run (D96): rows with a `run` id keep the LAST row per (agent, wave, task, run); legacy rows (no run) collapse when the same
+// (agent, wave, task, genTok) repeats within 3 s (a result is saved more than once per run).
+// Sub-results of the v5 chain (`<task>.w` writer, `<task>.fixN`, logged under wave ".v5") are not logical tasks: dropped when the task's own row
+// (same agent, same name) is logged within 6 h after them.
+const SUB = /\.(w|fix\d+|r\d+)$/;
+export function dedupeTasks(rows) {
+  const own = new Map();
+  for (const r of rows) if (!SUB.test(String(r.task || ''))) { const k = r.agent + '|' + r.task; (own.get(k) || own.set(k, []).get(k)).push(Date.parse(r.t)); }
+  rows = rows.filter(r => !SUB.test(String(r.task || '')) || !(own.get(r.agent + '|' + String(r.task).replace(SUB, '')) || []).some(t => t >= Date.parse(r.t) - 1000 && t - Date.parse(r.t) < 6 * 36e5));
+  const out = [], idx = new Map(), legacy = new Map();
+  for (const r of rows) {
+    if (r.run) { const k = [r.agent, r.wave, r.task, r.run].join('|'); if (idx.has(k)) out[idx.get(k)] = r; else { idx.set(k, out.length); out.push(r); } continue; }
+    const k = [r.agent, r.wave, r.task, r.genTok].join('|'), t = Date.parse(r.t), prev = legacy.get(k);
+    if (prev && Math.abs(t - prev.t) <= 3000) { out[prev.i] = r; prev.t = t; } else { legacy.set(k, { i: out.length, t }); out.push(r); }
+  }
+  return out;
+}
 export function buildStats(tasks, samples, { since = 0, by = 'kind', cap = 0, minGapSec = 120 } = {}) {
-  const T = tasks.filter(r => Date.parse(r.t) >= since);
+  const T = dedupeTasks(tasks).filter(r => Date.parse(r.t) >= since);
   const S = samples.filter(s => s.t >= since).sort((a, b) => a.t - b.t);
   cap = cap || Math.max(0, ...S.map(s => s.cap || 0)) || 1;
   // utilisation and idle causes: each sample covers the time to the next one (capped at 3 sample periods)

@@ -25,7 +25,7 @@
   // POST /api/calibrate/abort -> aborts
   function mount(container, ctx) {
     const { api, reloadConfig } = ctx;
-    let dead = false, timer = null, next = 0, mode = (ctx.initialMode === 'sweep') ? 'sweep' : 'quick';
+    let dead = false, timer = null, doneShown = false, next = 0, mode = (ctx.initialMode === 'sweep') ? 'sweep' : 'quick';
 
     container.textContent = '';
     const quickRadio = el('input', { type: 'radio', name: 'mode', value: 'quick', id: 'mode-quick', checked: mode === 'quick' });
@@ -35,6 +35,8 @@
       try {await api('POST','/api/calibrate/undo');await reloadConfig();await poll();} catch(e){msgEl.textContent=e.message;}
     }},'Undo calibration');
     const charts=el('div',{class:'history-grid'});
+    const measureBox = el('input', { type: 'checkbox', id: 'calib-measure', checked: true });
+    const measureEl = el('div', { class: 'message', id: 'calib-measure-status', role: 'status', 'aria-live': 'polite' });
     const startBtn = el('button', { class: 'button button-start', id: 'btn-start' }, 'Start');
     const stopBtn = el('button', { class: 'button button-stop', id: 'btn-stop', disabled: true }, 'Stop');
     const statusEl = el('div', { class: 'status', role: 'status', 'aria-live': 'polite' }, 'Idle');
@@ -54,8 +56,21 @@
     container.appendChild(el('div', { class: 'radio' }, quickRadio, el('label', { for: 'mode-quick' }, 'Quick estimate (seconds, from hardware formulas)')));
     container.appendChild(el('div', { class: 'radio' }, sweepRadio, el('label', { for: 'mode-sweep' }, 'Full sweep (20–40 min, measures real throughput under load)')));
     container.appendChild(el('div', {}, el('label', { for: 'calib-minutes' }, 'Minutes (sweep): '), minutesInput));
+    container.appendChild(el('div', {}, measureBox, el('label', { for: 'calib-measure' }, ' Then measure the model capability (high / medium / low; takes a while)')));
     container.appendChild(el('div', {}, startBtn, ' ', stopBtn, ' ', undo));
-    for (const n of [statusEl, etaEl, msgEl, charts, table, resultEl]) container.appendChild(n);
+    for (const n of [statusEl, etaEl, msgEl, measureEl, charts, table, resultEl]) container.appendChild(n);
+
+    // GET /api/calibrate -> measure: null | { state: running|done|error|skipped|aborted, msg, steps, capability, measured, error }
+    function showMeasure(m) {
+      if (!m) { measureEl.textContent = ''; return false; }
+      const hard = m.measured && m.measured.hard !== null && m.measured.hard !== undefined ? ' (hard suite ' + Math.round(m.measured.hard * 100) + '%' + (m.measured.demoted ? ', demoted to medium' : '') + ')' : '';
+      measureEl.textContent = m.state === 'running' ? 'Capability test: ' + (m.msg || 'running ...')
+        : m.state === 'done' ? 'Capability: ' + String(m.capability).toUpperCase() + hard
+        : m.state === 'aborted' ? 'Capability test stopped (calibration is kept)'
+        : m.state === 'skipped' ? 'Capability test skipped'
+        : 'Capability test failed: ' + (m.error || 'unknown') + ' (calibration is kept)';
+      return m.state === 'running';
+    }
 
     function setRunning(running) { startBtn.disabled = running; stopBtn.disabled = !running; quickRadio.disabled = sweepRadio.disabled = running; }
 
@@ -104,7 +119,12 @@
         charts.replaceChildren(...[['vramGiB','VRAM',' GiB'],['ramGiB','RAM',' GiB'],['cpuPct','CPU','%'],['tempC','GPU temperature',' °C']].map(s=>window.LCHistory.chart(el,pointData,...s)));
       }
       if (r.state === 'idle') showResult(r.result);
+      const measuring = showMeasure(r.measure);
       if (r.state === 'running') { setRunning(true); timer = setTimeout(poll, 1500); return; }
+      if (measuring) { // calibration finished: show its result now, keep polling the capability test
+        if (r.state === 'done' && !doneShown) { doneShown = true; showResult(r.result); msgEl.textContent = 'Calibration complete'; if (reloadConfig) reloadConfig().catch(() => {}); }
+        setRunning(true); stopBtn.disabled = false; timer = setTimeout(poll, 3000); return;
+      }
       timer = null; setRunning(false);
       etaEl.textContent = '';
       if (r.state === 'unavailable') { startBtn.disabled = true; startBtn.title = 'Calibration is not installed in this copy'; }
@@ -114,7 +134,7 @@
 
     startBtn.addEventListener('click', async () => {
       const minutes = parseInt(minutesInput.value, 10) || 20;
-      tbody.textContent = ''; next = 0; showResult(null); msgEl.textContent = '';
+      tbody.textContent = ''; next = 0; doneShown = false; showResult(null); msgEl.textContent = ''; measureEl.textContent = '';
       try {
         if(mode==='sweep') {
           if(!confirm('Run a high-load calibration for up to '+minutes+' minutes? This will use nearly all available GPU, RAM and CPU.'))return;
@@ -124,7 +144,7 @@
             const r=await api('POST','/api/server/stop');if(!r.ok)throw Error(r.output || 'Server stop failed');
           }
         }
-        await api('POST', '/api/calibrate', { mode, minutes, consent:mode==='sweep' });
+        await api('POST', '/api/calibrate', { mode, minutes, consent:mode==='sweep', measure: measureBox.checked });
       }
       catch (e) {
         if (e.status === 503) { statusEl.textContent = 'Calibration is not installed in this copy'; startBtn.disabled = true; return; }

@@ -12,7 +12,8 @@
     "server": {
       "reasoningBudget": 3000
     },
-    "description": "Recommended for everyday edits on an 8 GB or larger GPU."
+    "description": "Recommended for everyday edits on an 8 GB or larger GPU.",
+    "tier": "guided"
   },
   "qwen3.5-9b": {
     "label": "Qwen3.5 9B (Q4_K_M) - rollback",
@@ -27,7 +28,8 @@
     "server": {
       "reasoningBudget": 3000
     },
-    "description": "Previous 9B model for rollback and comparison."
+    "description": "Previous 9B model for rollback and comparison.",
+    "tier": "guided"
   },
   "qwen3.5-4b": {
     "label": "Qwen3.5 4B (Q4_K_M) - small GPUs",
@@ -42,7 +44,8 @@
     "server": {
       "reasoningBudget": 2000
     },
-    "description": "Smallest download for low-memory GPUs or CPU inference."
+    "description": "Smallest download for low-memory GPUs or CPU inference.",
+    "tier": "guided"
   },
   "qwen3.6-35b-a3b": {
     "label": "Qwen3.6 35B-A3B MoE (UD-Q4_K_XL) - larger, slower",
@@ -57,6 +60,44 @@
     "server": {
       "reasoningBudget": 3000
     },
-    "description": "Larger mixture-of-experts model for 24 GB GPUs. Allow more time to load."
+    "description": "Larger mixture-of-experts model for 24 GB GPUs. Allow more time to load.",
+    "tier": "guided"
+  },
+  "qwen4-35b-a3b-iq2": {
+    "label": "Qwen4 35B-A3B MoE (UD-IQ2_XXS) - strongest, needs llama.cpp b13016+",
+    "file": "qwen4/ud-iq2xxs/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+    "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF",
+    "sizeGB": 23.4,
+    "minVramGB": 12,
+    "thinking": true,
+    "maxCtxPerSlot": 49152,
+    "server": {
+      "reasoningBudget": 3000,
+      "runtime": "runtime/llama-b13016",
+      "extraArgs": [
+        "--lazy-mode",
+        "auto",
+        "--cache-type-k",
+        "q4_0",
+        "--cache-type-v",
+        "q4_0",
+        "--n-cpu-moe",
+        "0",
+        "-ot",
+        "token_embd.weight=CPU",
+        "-np",
+        "2",
+        "-c",
+        "98304",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "--kv-unified"
+      ],
+      "note": "12 GB RTX 5070: all experts on GPU, embedding+n-gram table in RAM. ~114 tok/s decode, ~3250 prompt. Keep other apps off the RTX (use the iGPU for the desktop) or it spills (15 tok/s)."
+    },
+    "description": "Capability card: eval/cards/qwen4-v2.json (47/52 vs Haiku 52/52), long suite 100% at thinking high. Weak at: test writing, tic-tac-toe style logic at low thinking. sha256 not recorded (manual download).",
+    "tier": "loose"
   }
 }

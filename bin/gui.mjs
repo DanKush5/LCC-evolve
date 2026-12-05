@@ -163,7 +163,7 @@ async function handleApi(req, res, u, calib, home, activity, enroll, workerJoin,
         }
         if (u.pathname === '/api/calibrate') {
           const body = await readBody(req);
-          const r = await calib.start({ mode: body.mode, minutes: body.minutes, consent:body.consent });
+          const r = await calib.start({ mode: body.mode, minutes: body.minutes, consent:body.consent, measure: body.measure !== false });
           return sendJson(res, r.status, r.body);
         }
         if (u.pathname === '/api/calibrate/undo') return sendJson(res,200,calib.undo());

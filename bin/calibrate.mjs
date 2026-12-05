@@ -443,6 +443,7 @@ export async function main(argv) {
     else if (a === '--sweep') opts.mode = 'sweep';
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--json') opts.json = true;
+    else if (a === '--measure') opts.measure = true;
     else if (a === '--minutes') opts.minutes = Number(args[++i]);
     else if (a === '--port') opts.port = Number(args[++i]);
     else if (a === '--help' || a === '-h') help = true;
@@ -511,6 +512,11 @@ export async function main(argv) {
       // Ignore errors reading config after write
     }
     for (const n of result.notes) console.log(`  - ${n}`);
+    if (opts.measure && !opts.dryRun) { // one button: capability test right after a SUCCESSFUL calibration (a failure here keeps the calibration)
+      const { chainMeasure, realEffects } = await import('./calchain.mjs');
+      const r = await chainMeasure({ calibration: { state: 'done', error: null }, signal, ...(await realEffects(HOME)), onStatus: s => console.log(s.msg) });
+      if (r.state !== 'done') { console.error('calibration saved, but the capability test did not finish: ' + (r.error || r.state)); return 1; }
+    }
     return 0;
   } finally {
     // Remove SIGINT listener
@@ -522,6 +528,7 @@ function printHelp() {
   console.log(`usage: lc calibrate [options]
 
 Options:
+  --measure     After a successful calibration run lc model measure (starts the server if it is down)
   --quick       Run quick calibration (default)
   --sweep       Run sweep calibration with real trials
   --dry-run     Don't write user.json
