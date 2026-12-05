@@ -65,31 +65,31 @@ test('gpu-low fires when gpuUtilPct is just below threshold', () => {
 // =============================================================================
 const OV = { ...O, vramPct: 95 };
 
-test('monitorOpts: vramPct defaults to 98, ignores limits.maxVramPct, cfg.monitor.vramPct overrides', () => {
-  assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 } }).vramPct, 98);
+test('monitorOpts: vramPct defaults to 101 (raw percent off, info only; owner 2026-12-04), ignores limits.maxVramPct, cfg.monitor.vramPct overrides', () => {
+  assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 } }).vramPct, 101);
   assert.equal(mc.monitorOpts({ limits: { maxVramPct: 85 }, monitor: { vramPct: 97 } }).vramPct, 97);
 });
 
-test('vram-high fires when vram usage exceeds threshold', () => {
+test('vram-info (info severity, not act) fires when vram usage exceeds threshold', () => {
   const s = snap({ vramUsedMB: 19501, vramTotalMB: 20000 });
   const findings = mc.runChecks(s, OV);
-  const vramHigh = findings.find(f => f.key === 'vram-high');
-  assert.ok(vramHigh, 'vram-high finding present');
-  assert.equal(vramHigh.sev, 'act');
+  const vramHigh = findings.find(f => f.key === 'vram-info');
+  assert.ok(vramHigh, 'vram-info finding present');
+  assert.equal(vramHigh.sev, 'info');
   assert.ok(vramHigh.evidence.some(e => e.includes('vramPct')));
 });
 
 test('vram-high does NOT fire when vram usage <= threshold', () => {
   const s = snap({ vramUsedMB: 19000, vramTotalMB: 20000 });
   const findings = mc.runChecks(s, OV);
-  const vramHigh = findings.find(f => f.key === 'vram-high');
+  const vramHigh = findings.find(f => f.key === 'vram-info');
   assert.equal(vramHigh, undefined, 'vram-high not present');
 });
 
 test('vram-high does NOT fire when vramTotalMB is 0', () => {
   const s = snap({ vramUsedMB: 20000, vramTotalMB: 0 });
   const findings = mc.runChecks(s, O);
-  const vramHigh = findings.find(f => f.key === 'vram-high');
+  const vramHigh = findings.find(f => f.key === 'vram-info');
   assert.equal(vramHigh, undefined, 'vram-high not present with zero total');
 });
 

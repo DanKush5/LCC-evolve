@@ -14,8 +14,12 @@ const MONITOR_DEFAULTS = {
   gpuLowFracOfCalib: 0.5,
   // vram-high alert at 98% (owner 2026-11-30; was off 2026-11-29, 85 before). Severity 'act' so a waiting manager is woken
   // at once; it only notifies (drain hold policy is monitor.unattendedAction, default none). Set monitor.vramPct to 101 to disable.
-  vramPct: 98,
+  vramPct: 101, // owner 2026-12-04: raw VRAM percent is INFO only (llama.cpp preallocates, ~96% is normal) and off by default; real trouble = vram-crowding, vram-rise, cuda-error, kv/spill
+  vramRiseMarginPct: 3, // vram-rise act: used% this far above the post-start baseline
+  vramBaselineMin: 5, // minutes after server start when the baseline used% is recorded
   crowdVramPct: 97,
+  alertTtlMin: 30, // server-scoped alerts (vram/kv/spill) with no fresh reading resolve after this
+  resolveHysteresisPct: 2, // a fresh VRAM reading this far below the threshold resolves the alert
   crowdTpsFrac: 0.5,
   errRatePct: 25,
   noEditsRatePct: 30,
@@ -54,7 +58,11 @@ function monitorOpts(cfg) {
     // The monitor's own threshold (default 98). limits.maxVramPct is the calibration budget for sizing the model/KV fit
     // (its anti-spill margin) and is no longer reused as an alert threshold.
     vramPct: m.vramPct ?? MONITOR_DEFAULTS.vramPct,
+    vramRiseMarginPct: m.vramRiseMarginPct ?? MONITOR_DEFAULTS.vramRiseMarginPct,
+    vramBaselineMin: m.vramBaselineMin ?? MONITOR_DEFAULTS.vramBaselineMin,
     crowdVramPct: m.crowdVramPct ?? MONITOR_DEFAULTS.crowdVramPct,
+    alertTtlMin: m.alertTtlMin ?? MONITOR_DEFAULTS.alertTtlMin,
+    resolveHysteresisPct: m.resolveHysteresisPct ?? MONITOR_DEFAULTS.resolveHysteresisPct,
     crowdTpsFrac: m.crowdTpsFrac ?? MONITOR_DEFAULTS.crowdTpsFrac,
     errRatePct: m.errRatePct ?? MONITOR_DEFAULTS.errRatePct,
     noEditsRatePct: m.noEditsRatePct ?? MONITOR_DEFAULTS.noEditsRatePct,
@@ -180,12 +188,12 @@ function runChecks(snap, o, base = {}) {
   const vramUsedMB = snap?.vramUsedMB ?? null;
   const vramTotalMB = snap?.vramTotalMB ?? null;
   if (o.vramPct != null && vramUsedMB != null && vramTotalMB != null && vramTotalMB > 0) {
-    const vramPct = (vramUsedMB / vramTotalMB) * 100;
+    const vramPct = snap.vramPct ?? (vramUsedMB / vramTotalMB) * 100;
     if (vramPct > o.vramPct) {
       findings.push({
-        key: 'vram-high',
-        sev: 'act',
-        title: 'VRAM usage above threshold',
+        key: 'vram-info',
+        sev: 'info', // never wakes a waiting manager, never blocks the fill gate
+        title: 'VRAM usage above info threshold',
         evidence: [
           `vramUsedMB: ${vramUsedMB}`,
           `vramTotalMB: ${vramTotalMB}`,
@@ -197,12 +205,37 @@ function runChecks(snap, o, base = {}) {
     }
   }
 
+  // vram-rise: used% above the post-start baseline (snap.vramBasePct) by o.vramRiseMarginPct -> act
+  if (snap?.vramBasePct != null && vramUsedMB != null && vramTotalMB > 0) {
+    const vramPct = snap.vramPct ?? (vramUsedMB / vramTotalMB) * 100;
+    if (vramPct > snap.vramBasePct + o.vramRiseMarginPct) {
+      findings.push({
+        key: 'vram-rise',
+        sev: 'act',
+        title: 'VRAM usage rose above the post-start baseline',
+        evidence: [`vramPct: ${vramPct.toFixed(1)}`, `baseline: ${snap.vramBasePct.toFixed(1)}% (+${o.vramRiseMarginPct} allowed)`, `vramProcs: ${(snap.vramProcs ?? []).map((p) => `${p.name || 'unnamed'}:${p.mb}MB`).join('; ') || 'none'}`],
+        options: [],
+      });
+    }
+  }
+
+  // cuda-error: a CUDA error / out-of-memory line written to the server log since the last server start -> act
+  if ((snap?.cudaErrors ?? 0) > 0) {
+    findings.push({
+      key: 'cuda-error',
+      sev: 'act',
+      title: 'CUDA error or out-of-memory in the server log',
+      evidence: [`cudaErrors since server start: ${snap.cudaErrors}`, 'see logs/server.log; restart with lc stop && lc start'],
+      options: [],
+    });
+  }
+
   // vram-crowding: vram used pct >= o.crowdVramPct AND decodeTps != null AND calibTps > 0 AND decodeTps < o.crowdTpsFrac * calibTps -> act
   const decodeTps = snap?.decodeTps ?? null;
   const calibTps = snap?.calibTps ?? null;
   const vramProcs = snap?.vramProcs ?? [];
   if (vramUsedMB != null && vramTotalMB != null && vramTotalMB > 0 && decodeTps != null && calibTps > 0) {
-    const vramPct = (vramUsedMB / vramTotalMB) * 100;
+    const vramPct = snap.vramPct ?? (vramUsedMB / vramTotalMB) * 100;
     if (vramPct >= o.crowdVramPct && decodeTps < o.crowdTpsFrac * calibTps) {
       // Sort vramProcs desc by mb, non-llama marked first
       const sortedProcs = vramProcs

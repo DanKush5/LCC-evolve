@@ -4,8 +4,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
-import { parseGpuCsv, parseComputeApps, decodeTpsFromLog, countLogHits, taskStatsFromResults, tailFile } from './monitor-probes.mjs'
+import { parseGpuCsv, parseComputeApps, decodeTpsFromLog, countLogHits, countCudaErrors, taskStatsFromResults, tailFile } from './monitor-probes.mjs'
 import { getSharedSampler } from './metrics-sampler.mjs'
+import { readState } from './monitor.mjs'
 import { queueState, boardPaths } from './coord.mjs'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
@@ -59,8 +60,10 @@ export function defaultProbes({ home, cfg, repos, run = defaultRun, drift = () =
       // Rolling-window averages from the shared sampler (same smoothed numbers as the GUI):
       // decode tok/s, GPU util and VRAM. Falls back to nvidia-smi below when the sampler
       // has no gpu data yet.
-      const sm = getSharedSampler(home, cfg).read()
-      const hasGpu = sm.gpuPct != null
+      let since = 0
+      try { since = readState(home).serverStartAt || 0 } catch {}
+      const sm = getSharedSampler(home, cfg).read({ since })
+      const hasGpu = sm.gpuPct != null && sm.vramAt != null
 
       // nvidia-smi only for throttle (the sampler lacks it) or as a fallback for decode
       // tps / gpu util / VRAM when the sampler has no gpu data.
@@ -105,6 +108,8 @@ export function defaultProbes({ home, cfg, repos, run = defaultRun, drift = () =
         gpuUtilPct: hasGpu ? sm.gpuPct : fallbackGpu?.gpuUtilPct ?? null,
         vramUsedMB: hasGpu ? sm.vramUsedMB : fallbackGpu?.vramUsedMB ?? null,
         vramTotalMB: hasGpu ? sm.vramTotalMB : fallbackGpu?.vramTotalMB ?? null,
+        vramPct: hasGpu ? sm.vramPct : null,
+        vramAt: hasGpu ? sm.vramAt : Date.now(),
         vramProcs: procs,
         throttle,
         decodeTps: hasGpu ? sm.tps : logTps,
@@ -131,6 +136,12 @@ export function defaultProbes({ home, cfg, repos, run = defaultRun, drift = () =
     const logPath = path.join(home, 'logs', 'server.log')
     const logContent = await tailFile(logPath, 512 * 1024)
     const logHits = countLogHits(logContent)
+    // only log bytes written after the last lc start/stop count as fresh (state.logOffset)
+    let cudaErrors = null
+    try {
+      const off = readState(home).logOffset
+      if (off != null) { const size = fs.statSync(logPath).size; const fresh = size >= off ? size - off : size; cudaErrors = countCudaErrors(logContent.slice(Math.max(0, logContent.length - fresh))) }
+    } catch {}
 
     const pidPath = path.join(home, 'logs', 'server.pid')
     let serverPid = null
@@ -238,6 +249,7 @@ export function defaultProbes({ home, cfg, repos, run = defaultRun, drift = () =
       serverRestarts: null,
       kvAdmissionFailures: logHits.kvAdmissionFailures,
       ctxExceeded: logHits.ctxExceeded,
+      cudaErrors,
       taskStats,
       queueWaitMaxMin,
       stuckMin,

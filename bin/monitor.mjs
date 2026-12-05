@@ -1,5 +1,5 @@
 // bin/monitor.mjs: monitor state + alerts API (see docs/monitor-spec.md, "File split v2").
-import { mkdirSync, writeFileSync, appendFileSync, readFileSync, unlinkSync, renameSync } from 'fs';
+import { mkdirSync, writeFileSync, appendFileSync, readFileSync, unlinkSync, renameSync, statSync } from 'fs';
 import { join, dirname } from 'path';
 import { randomBytes } from 'crypto';
 import { monitorOpts } from './monitor-checks.mjs';
@@ -18,6 +18,9 @@ const DEFAULT_STATE = {
   crowdSince: 0,
   restarts: [],
   lastServerPid: null,
+  serverStartAt: 0,
+  vramBase: null,
+  logOffset: null,
 };
 
 const STATE_PATH = (home) => join(home, 'state', 'monitor', 'state.json');
@@ -84,8 +87,45 @@ function readEvents(home) {
 
 function openAlerts(home) {
   const events = readEvents(home);
+  const closed = new Set(events.filter((e) => typeof e.ack === 'string' || typeof e.resolve === 'string').map((e) => e.ack ?? e.resolve));
+  return events.filter((e) => e.id && e.key && !closed.has(e.id));
+}
+
+// Server-scoped keys describe the running llama-server (VRAM, KV, spill): a restart or a missing fresh reading closes them.
+const SERVER_SCOPED = /^(vram|kv|spill|cuda)/i;
+// Keys the summary fill gate blocks on (vram-info and everything else never do).
+const GATE_KEYS = /^(kv|spill|vram-crowding|vram-rise|cuda-error)/i;
+const blocksFill = (key) => GATE_KEYS.test(String(key || ''));
+const isServerScoped = (key) => SERVER_SCOPED.test(String(key || ''));
+
+// Resolve events: { resolve: id, ts, why }. Returns the number resolved. 'all' = every open alert.
+function resolve(home, idOrAll, why = '', now = Date.now()) {
+  const ids = idOrAll === 'all' ? openAlerts(home).map((a) => a.id) : [idOrAll];
+  for (const id of ids) appendEvent(home, { resolve: id, ts: now, why });
+  return ids.length;
+}
+
+// Last n alerts (open or closed) with status: { ...alert, status: 'open'|'acked'|'resolved', why }.
+function recentAlerts(home, n = 20) {
+  const events = readEvents(home);
   const acked = new Set(events.filter((e) => typeof e.ack === 'string').map((e) => e.ack));
-  return events.filter((e) => e.id && e.key && !acked.has(e.id));
+  const res = new Map(events.filter((e) => typeof e.resolve === 'string').map((e) => [e.resolve, e.why || '']));
+  return events.filter((e) => e.id && e.key).slice(-n)
+    .map((a) => ({ ...a, status: res.has(a.id) ? 'resolved' : acked.has(a.id) ? 'acked' : 'open', why: res.get(a.id) }));
+}
+
+// lc start / lc stop: the server changed, so every open server-scoped alert is stale. Records the start time (the sampler
+// only trusts samples after it) and drops pre-restart samples of in-process samplers.
+async function markServerRestart(home, now = Date.now()) {
+  let n = 0;
+  for (const a of openAlerts(home)) if (isServerScoped(a.key)) { resolve(home, a.id, 'server restart', now); n++; }
+  const state = readState(home);
+  state.serverStartAt = now;
+  state.vramBase = null; // re-recorded vramBaselineMin after the new start
+  try { state.logOffset = statSync(join(home, 'logs', 'server.log')).size; } catch { state.logOffset = 0; }
+  writeState(home, state);
+  try { (await import('./metrics-sampler.mjs')).resetSharedSamplers(); } catch { /* sampler optional */ }
+  return n;
 }
 
 function ack(home, idOrAll, now = Date.now()) {
@@ -120,7 +160,7 @@ function bannerLine(home) {
   const alerts = openAlerts(home);
   if (alerts.length === 0) return '';
   const worst = alerts.reduce((w, a) => (rankOf(a.sev) > rankOf(w.sev) ? a : w));
-  return `MONITOR: ${alerts.length} open alert(s), worst ${worst.sev}: ${alerts[0].title} (lc monitor log; lc monitor ack ${alerts[0].id})`;
+  return `MONITOR: ${alerts.length} open alert(s), worst ${worst.sev}: ${alerts[0].title} (lc monitor log; lc monitor ack ${alerts[0].id}; stale? lc monitor resolve ${alerts[0].id} --why "<reason>")`;
 }
 
 function formatAlert(a) {
@@ -178,6 +218,11 @@ export {
   raise,
   openAlerts,
   ack,
+  resolve,
+  recentAlerts,
+  isServerScoped,
+  blocksFill,
+  markServerRestart,
   bannerLine,
   writeAlertsMd,
   formatAlert,

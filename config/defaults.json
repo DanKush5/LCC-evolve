@@ -60,6 +60,8 @@
   },
   "apiKeyFile": "secrets/api-key.txt",
   "requestTimeoutSec": 10800,
+  "broker": { "enabled": false, "budget": 1500, "timeoutS": 120 },
+  "summaries": { "enabled": false, "ignore": ["App.before-fire.tsx", "tools/llm-qa/runtime/**"], "maxFill": 4, "kvHeadroomPct": 30, "callTimeoutS": 90, "ctxTokens": 8000, "dailySlotHours": 2, "debounceMin": 10, "packBudget": 2000 },
   "autoRepair": 1,
   "coordination": {
     "maxActiveTasks": "auto",
@@ -413,9 +415,13 @@
   },
   "monitor": {
     "unattendedAction": "none",
-    "vramPct": 98,
+    "vramPct": 101,
+    "vramRiseMarginPct": 3,
+    "vramBaselineMin": 5,
     "crowdVramPct": 97,
     "crowdTpsFrac": 0.5,
+    "alertTtlMin": 30,
+    "resolveHysteresisPct": 2,
     "throttleReasons": ["hw_slowdown", "sw_thermal", "hw_thermal", "hw_power_brake"],
     "softThrottleReasons": ["sw_power_cap"]
   },

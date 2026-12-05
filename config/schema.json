@@ -542,6 +542,121 @@
       "example": 10800,
       "appliesTo": "next-task"
     },
+    "broker.enabled": {
+      "group": "Advanced",
+      "label": "Context broker",
+      "help": "Turns the prototype lc brief context broker on (off by default; owner decision).",
+      "type": "bool",
+      "example": false,
+      "appliesTo": "next-task"
+    },
+    "broker.budget": {
+      "group": "Advanced",
+      "label": "Broker token budget",
+      "help": "The default token budget of one lc brief answer.",
+      "type": "int",
+      "unit": "tokens",
+      "example": 1500,
+      "appliesTo": "next-task"
+    },
+    "broker.timeoutS": {
+      "group": "Advanced",
+      "label": "Broker timeout",
+      "help": "The seconds after which lc brief returns its deterministic candidates instead of waiting for the model.",
+      "type": "int",
+      "unit": "sec",
+      "example": 120,
+      "appliesTo": "next-task"
+    },
+    "summaries.enabled": {
+      "group": "Advanced",
+      "label": "Background summaries",
+      "help": "Turns on model one-liners, the fill queue and the watcher hooks of lc sum (off by default; owner decision; the deterministic index works either way).",
+      "type": "bool",
+      "example": false,
+      "appliesTo": "next-task"
+    },
+    "summaries.ignore": {
+      "group": "Advanced",
+      "label": "Summaries ignore list",
+      "help": "Path globs lc sum never summarises (generated backups, vendored trees).",
+      "type": "list",
+      "example": [
+        "App.before-fire.tsx",
+        "tools/llm-qa/runtime/**"
+      ],
+      "appliesTo": "next-task"
+    },
+    "summaries.maxFill": {
+      "group": "Advanced",
+      "label": "Max fill tasks",
+      "help": "Most summary fill calls running at once, in idle slots only.",
+      "type": "int",
+      "unit": "tasks",
+      "min": 1,
+      "example": 4,
+      "appliesTo": "next-task"
+    },
+    "summaries.kvHeadroomPct": {
+      "group": "Advanced",
+      "label": "Fill KV headroom",
+      "help": "Fill runs only while at least this percent of the KV pool is free.",
+      "type": "int",
+      "unit": "%",
+      "min": 0,
+      "max": 100,
+      "example": 30,
+      "appliesTo": "next-task"
+    },
+    "summaries.callTimeoutS": {
+      "group": "Advanced",
+      "label": "Fill call timeout",
+      "help": "The hard stop of one summary call, so a normal ticket waits no longer than this.",
+      "type": "int",
+      "unit": "sec",
+      "min": 10,
+      "example": 90,
+      "appliesTo": "next-task"
+    },
+    "summaries.ctxTokens": {
+      "group": "Advanced",
+      "label": "Fill context cap",
+      "help": "The most tokens one summary call may use as context.",
+      "type": "int",
+      "unit": "tokens",
+      "min": 1000,
+      "example": 8000,
+      "appliesTo": "next-task"
+    },
+    "summaries.dailySlotHours": {
+      "group": "Advanced",
+      "label": "Daily fill budget",
+      "help": "The most slot-hours of fill calls per day.",
+      "type": "number",
+      "unit": "hours",
+      "example": 2,
+      "appliesTo": "next-task"
+    },
+    "summaries.debounceMin": {
+      "group": "Advanced",
+      "label": "Fill debounce",
+      "help": "A changed file is summarised only after it has been stable this long.",
+      "type": "int",
+      "unit": "min",
+      "min": 0,
+      "example": 10,
+      "appliesTo": "next-task"
+    },
+    "summaries.packBudget": {
+      "group": "Advanced",
+      "label": "Pack token budget",
+      "help": "The most tokens of one lc sum --pack answer.",
+      "type": "int",
+      "unit": "tokens",
+      "min": 200,
+      "example": 2000,
+      "appliesTo": "next-task"
+    },
     "downloads.llamaCppRepo": {
       "group": "Advanced",
       "label": "Llama.cpp repo",
@@ -1953,16 +2068,64 @@
       "example": "none",
       "appliesTo": "next-task"
     },
+    "monitor.alertTtlMin": {
+      "group": "Power & idle",
+      "label": "Monitor alert timeout",
+      "help": "Minutes after which an open VRAM/KV/spill alert with no fresh reading resolves itself (a server restart resolves them at once). Stale alerts never block the summary fill gate.",
+      "type": "int",
+      "unit": "min",
+      "min": 1,
+      "max": 1440,
+      "advanced": true,
+      "example": 30,
+      "appliesTo": "next-task"
+    },
+    "monitor.resolveHysteresisPct": {
+      "group": "Power & idle",
+      "label": "Monitor resolve margin",
+      "help": "A fresh VRAM reading this many percentage points below the alert threshold resolves the alert.",
+      "type": "int",
+      "unit": "%",
+      "min": 0,
+      "max": 50,
+      "advanced": true,
+      "example": 2,
+      "appliesTo": "next-task"
+    },
     "monitor.vramPct": {
       "group": "Power & idle",
-      "label": "VRAM alert percent",
-      "help": "VRAM use that raises the vram-high act alert (notify only); 101 turns it off.",
+      "label": "VRAM info percent",
+      "help": "Raw VRAM use that raises an info-level vram-info note (never wakes the manager, never blocks fill). llama.cpp preallocates, so ~96% is normal; 101 (default) turns it off. Real trouble alerts: vram-crowding, vram-rise, cuda-error, kv/spill.",
       "type": "int",
       "unit": "%",
       "min": 1,
       "max": 101,
       "advanced": true,
-      "example": 98,
+      "example": 101,
+      "appliesTo": "next-task"
+    },
+    "monitor.vramRiseMarginPct": {
+      "group": "Power & idle",
+      "label": "VRAM rise margin",
+      "help": "vram-rise act alert when used VRAM exceeds the post-start baseline by this many percentage points.",
+      "type": "int",
+      "unit": "%",
+      "min": 1,
+      "max": 50,
+      "advanced": true,
+      "example": 3,
+      "appliesTo": "next-task"
+    },
+    "monitor.vramBaselineMin": {
+      "group": "Power & idle",
+      "label": "VRAM baseline delay",
+      "help": "Minutes after a server start when the baseline used VRAM is recorded for vram-rise.",
+      "type": "int",
+      "unit": "min",
+      "min": 0,
+      "max": 120,
+      "advanced": true,
+      "example": 5,
       "appliesTo": "next-task"
     },
     "monitor.crowdVramPct": {

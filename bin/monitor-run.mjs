@@ -2,7 +2,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { runChecks, rollRates, worst, monitorOpts } from './monitor-checks.mjs';
-import { readState, writeState, accrueBusy, due, raise, openAlerts, readRepos, writeAlertsMd, ack as monitorAck } from './monitor.mjs';
+import { readState, writeState, accrueBusy, due, raise, openAlerts, resolve as monitorResolve, isServerScoped, readRepos, writeAlertsMd, ack as monitorAck } from './monitor.mjs';
 import { modelPass } from './monitor-model.mjs';
 import { unattended } from './monitor-hold.mjs';
 
@@ -46,6 +46,43 @@ function trackCrowdSince(state, fast, o, nowMs) {
   return state;
 }
 
+const FRESH_MAX_MS = 2 * 60000;
+
+// Record the post-start used% baseline once, vramBaselineMin after the server start (fresh readings only); exposes it as fast.vramBasePct.
+function trackVramBase(state, fast, o, nowMs) {
+  const pct = fast?.vramPct ?? (fast?.vramUsedMB != null && fast?.vramTotalMB > 0 ? (fast.vramUsedMB / fast.vramTotalMB) * 100 : null);
+  if (!state.vramBase && pct != null && fast?.vramAt != null && nowMs - FRESH_MAX_MS < fast.vramAt && nowMs - (state.serverStartAt || 0) >= o.vramBaselineMin * 60000) {
+    state.vramBase = { pct, at: nowMs };
+  }
+  if (state.vramBase) fast.vramBasePct = state.vramBase.pct;
+  return state;
+}
+
+// A VRAM finding needs a fresh sample (< 2 min old); probes that report no vramAt (old fakes) are not gated.
+function vramStale(snap, nowMs) {
+  return snap?.vramAt !== undefined && (snap.vramAt == null || nowMs - snap.vramAt > FRESH_MAX_MS);
+}
+const keepFresh = (findings, snap, nowMs) => findings.filter((f) => !(/^vram/.test(f.key) && vramStale(snap, nowMs)));
+
+/**
+ * Auto-resolve open server-scoped alerts: a fresh reading (sample after the alert ts) below threshold minus hysteresis
+ * resolves it; no fresh reading for alertTtlMin resolves it as expired. Returns resolved ids.
+ */
+export function autoResolve(home, fast, o, nowMs) {
+  const done = [];
+  const pct = fast?.vramPct ?? (fast?.vramUsedMB != null && fast?.vramTotalMB > 0 ? (fast.vramUsedMB / fast.vramTotalMB) * 100 : null);
+  for (const a of openAlerts(home)) {
+    if (!isServerScoped(a.key)) continue;
+    const thr = a.key === 'vram-info' ? o.vramPct : a.key === 'vram-crowding' ? o.crowdVramPct : a.key === 'vram-rise' && fast?.vramBasePct != null ? fast.vramBasePct + o.vramRiseMarginPct : null;
+    const fresh = fast?.vramAt != null && fast.vramAt > a.ts && pct != null;
+    let why = null;
+    if (fresh && thr != null && pct < thr - o.resolveHysteresisPct) why = `auto: fresh ${pct.toFixed(1)}% < ${thr}%`;
+    else if (!fresh && nowMs - a.ts >= o.alertTtlMin * 60000) why = 'expired: no fresh reading';
+    if (why) { monitorResolve(home, a.id, why, nowMs); done.push(a.id); }
+  }
+  return done;
+}
+
 /**
  * Tick: run the fast check, handle unattended, and potentially run a full check
  */
@@ -71,10 +108,12 @@ export async function tick(ctx) {
   // 4. Track crowdSince
   const nowMs = typeof ctx.now === 'function' ? ctx.now() : ctx.now;
   state = trackCrowdSince(state, fast, o, nowMs);
+  state = trackVramBase(state, fast, o, nowMs);
 
   // 5. Run checks on fast, keep only vram-crowding or throttle
   const findingsFast = await runChecks(fast, o, state.base);
-  const filteredFindings = findingsFast.filter(f => f.key === 'vram-crowding' || f.key === 'throttle');
+  const filteredFindings = keepFresh(findingsFast.filter(f => f.key === 'vram-crowding' || f.key === 'vram-rise' || f.key === 'throttle'), fast, nowMs);
+  autoResolve(home, fast, o, nowMs);
 
   // 6. Raise act findings from fast check
   for (const f of filteredFindings) {
@@ -130,6 +169,7 @@ export async function check(ctx, opts = {}) {
   }
 
   const snap = { ...fast, ...full };
+  { const st = readState(home); trackVramBase(st, fast, o, nowMs); snap.vramBasePct = fast.vramBasePct; writeState(home, { ...readState(home), vramBase: st.vramBase }); }
 
   // 2. Server PID bookkeeping
   let serverPid = null;
@@ -162,7 +202,8 @@ export async function check(ctx, opts = {}) {
   writeState(home, state);
 
   // 3. Findings = runChecks(snap, o, state.base)
-  const findings = runChecks(snap, o, state.base);
+  const findings = keepFresh(runChecks(snap, o, state.base), snap, nowMs);
+  autoResolve(home, fast, o, nowMs);
 
   // 4. Raise each
   for (const f of findings) {

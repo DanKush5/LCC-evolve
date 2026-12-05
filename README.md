@@ -59,7 +59,9 @@ Run `lc gui` to open the local dashboard. On first launch, choose **Single PC**,
 
 ## Monitor
 
-`lc monitor` is read-only: it never changes files or settings. It performs deterministic checks of GPU utilisation, VRAM, throttling, server restarts, task error rates, stuck tasks, and claims. A cheap model pass runs only when a check trips. Alerts appear as a one-line banner on every `lc` command until `lc monitor ack <id>`. Use `lc monitor --wait-alert` to wait for alerts.
+`lc monitor` is read-only: it never changes files or settings. It performs deterministic checks of GPU utilisation, VRAM, throttling, server restarts, task error rates, stuck tasks, and claims. A cheap model pass runs only when a check trips. Alerts appear as a one-line banner on every `lc` command until `lc monitor ack <id>`. Use `lc monitor --wait-alert` to wait for alerts. `lc monitor resolve <id|all>` closes an alert by hand; open alerts also expire (`monitor.alertTtlMin`) and a server start/stop resolves server-scoped ones.
+
+Optional, all OFF by default: `lc sum <path>|--map <dir>|--pack <brief.md>` (orientation summaries, `summaries.enabled`), `lc brief "<need>"` (context broker prototype, `broker.enabled`), `lc state check|archive|shrink|apply <file>` (state-file compaction; protected `keep` markers), `lc stats --draft` (draft ledger).
 
 ## Optional VM Sandbox
 

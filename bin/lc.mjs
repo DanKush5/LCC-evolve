@@ -22,7 +22,9 @@ import * as vmm from '../vm/vm.mjs';
 import * as vmb from '../vm/broker-client.mjs';
 import * as vmpool from './vmpool.mjs';
 import * as lcstats from './stats.mjs';
+import * as dledger from './draftledger.mjs';
 import * as bt from './browsertools.mjs';
+import * as sq from './sumqueue.mjs'; // background summaries (summaries.enabled=false by default)
 import * as rt from './redteam.mjs';
 import * as qa from './qa.mjs'; // QA cards, findings ledger, lc qa
 import * as sg from './suggest.mjs'; // did-you-mean for error messages (read-only lookups)
@@ -3186,6 +3188,7 @@ export async function applyTask(cfg, taskFile, force, agentFlag, acceptSpec, acc
     }
   });
   if (deltas.length && agent !== 'sectioner') try { queueSections(cfg, r.root, deltas.map(d => d[0])); } catch {}
+  if (deltas.length && cfg.summaries?.enabled) try { for (const d of deltas) sq.enqueue(r.root, d[0], 3, { home: HOME }); } catch {}
   return msg;
 }
 
@@ -3202,6 +3205,7 @@ function ensureLcDir(root) {
   }
 }
 
+const serverDownMsg = cfg => `ERROR: local model server is DOWN (${cfg.baseUrl}). Nothing was started or queued. Start it with: lc start  (commands no longer auto-start it unless config autoStart=true)`;
 const isUp = cfg => fetch(cfg.baseUrl + '/health', { signal: AbortSignal.timeout(3000) }).then(r => r.status === 200).catch(() => false);
 const pidFile = () => path.join(HOME, 'logs', 'server.pid');
 
@@ -3213,7 +3217,9 @@ async function openGuiOnce() {
   catch (e) { console.log('lc gui not opened: ' + e.message); }
 }
 async function startServer(cfg, quiet, admitted = false) {
-  return coord.withLock(path.join(HOME, 'state', 'start.lock'), () => startServerInner(cfg, quiet, admitted), { waitMs: 600000, staleMs: 600000 });
+  const r = await coord.withLock(path.join(HOME, 'state', 'start.lock'), () => startServerInner(cfg, quiet, admitted), { waitMs: 600000, staleMs: 600000 });
+  try { await (await import('./monitor.mjs')).markServerRestart(HOME); } catch {} // 306: server-scoped alerts are stale after a start
+  return r;
 }
 async function startServerInner(cfg, quiet, admitted) {
   // fleet-hooks: an orchestrator without its own model (useLocal false) only needs some worker PC up (wakes them)
@@ -3289,6 +3295,7 @@ async function maybeRecycle(cfg, why, log = console.log) {
 }
 
 function stopServer(cfg) {
+  try { import('./monitor.mjs').then((m) => m.markServerRestart(HOME)).catch(() => {}); } catch {} // 306: stale-alert resolve on stop
   // Kill by pid file AND by image path: a stale pid file must never leave a server running (it would hold VRAM/RAM).
   const exe = path.resolve(HOME, cfg?.server?.exe || 'runtime/llama.cpp/llama-server.exe');
   let n = 0;
@@ -3500,8 +3507,9 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
         if (o.enabled === false) { log('watcher disabled in settings'); return 0; }
       }
       const service = availability(cfg);
-      const tasks = coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries.length + fleet.workerBusy(HOME) + (service.active ?? 1); // fleet-hooks: remote requests/jobs on this worker PC count as work
+      const tasks = coord.queueState(HOME, coordOpts(cfg).maxAgeMs).entries.filter(e => e.prio !== 'fill').length + fleet.workerBusy(HOME) + (service.active ?? 1); // fleet-hooks: remote requests/jobs on this worker PC count as work
       if (tasks) lastTaskAt = now;
+      try { sq.watchTick(cfg, HOME, { serverUp: await isUp(cfg) }); } catch {} // summaries: repo poll every 5 min + fill runner kick (no-op unless summaries.enabled)
       const cpuPct = cpu();
       if (cpuPct >= o.cpuBusyPct) lastCpuBusyAt = now;
       const gpuPct = await pw.gpuPercent();
@@ -3511,7 +3519,7 @@ async function watchLoop(cfg, { once = false, dry = false, headStartMin = 0, tic
       if (serverUp) {
         act = await serverActivity(cfg);
         // Unknown counts as busy; a running request or any new request since the last check is model use.
-        if (!act || act.busy || (lastSig !== null && act.sig !== lastSig)) lastTaskAt = now;
+        if (!act || ((act.busy || (lastSig !== null && act.sig !== lastSig)) && !sq.fillActive(HOME, o.tickSec * 2000 + 30000))) lastTaskAt = now; // summaries fill is not activity
         lastSig = act ? act.sig : null;
       }
       // health: config drift (every 5 min; restart from the config when idle) and GPU underuse while tasks run
@@ -3690,6 +3698,8 @@ const USAGE = `lc: local coding worker
                                     stages diffs, never writes code
   lc show <task.md> [--out]         print the staged diff (--out: raw model output)
   lc where <regex> [path...]        instant locate: path:line + matching line (max 25); use instead of reading source
+  lc sum <path> | --map <dir> | --pack <brief.md>   orientation: one-liner + section index (deterministic unless summaries.enabled); sum status|fill|poll
+  lc brief "<need>" [--edit p,..]   context broker prototype (OFF unless broker.enabled): verbatim excerpts + pointers under a token budget
   lc settle <wave> [--agent A]   apply every task that passed all gates (not spot-checks), then print the digest of the rest; or add --settle to lc run --review
   lc apply <task.md|dir>... [--force] [--accept-spec-fail "<reason>"] [--accept-check-fail "<evidence>"]  (refuses spec-review FAIL / new sandbox-check FAIL without a reason)
                                     write verified changes into the project (re-checks every block)
@@ -3712,7 +3722,8 @@ const USAGE = `lc: local coding worker
   lc calibrate [--quick] [--minutes N]   tune server settings (parallel, ctx, batch, KV cache, threads) for this GPU/RAM; or use lc gui
   lc gui | lc ui [--no-open] [--detach] [--shortcut]   persistent live activity, availability, settings and calibration in the browser (local only)
   lc setup skills                   render the harness skill files (setup.ps1 does the rest of the setup)
-  lc stats [--since 2h] [--by agent|role|kind] [--json]   utilisation (busy-slot share, tok/s), idle gaps by cause (no tickets / VM wait / KV / writer cap), pass/fail rates per task kind, Claude $ per landed local line (from state/task-log.jsonl + state/server-log.jsonl)
+  lc stats --draft [--since 7d] [--by type|role] [--backfill] [--json]  draft ledger (state/draft-ledger.jsonl): per task type acceptance, kept ratio, Claude tokens and local seconds per kept line; written at lc release --all
+  lc stats [--since 2h] [--by agent|role|kind] [--json]  utilisation (busy-slot share, tok/s), idle gaps by cause (no tickets / VM wait / KV / writer cap), pass/fail rates per task kind, Claude $ per landed local line (from state/task-log.jsonl + state/server-log.jsonl)
   lc load [--json]                    machine-wide queue: running / queued / wait; per agent in flight + "LOW" flag for <2 in flight + idle slots (manager view; leads never check load)
   lc run ... --review               after the wave, two local reviewers (spec + bugs lenses) check every staged diff
   lc digest <wave>                  one screen: status, review verdicts, high/medium findings, which diffs to READ FULLY
@@ -3792,7 +3803,7 @@ Tasks live under <project>/.lc/ (auto-excluded from git).`;
 
 async function main(argv) {
   // Flags that take a value consume the next argument; everything else that is not --x is positional.
-  const VALUE_FLAGS = new Set(['session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept', 'until', 'by']);
+  const VALUE_FLAGS = new Set(['detail', 'session', 'out', 'jobs', 'root', 'agent', 'note', 'marker', 'timeout', 'max', 'steering', 'since', 'max-lines', 'wave', 'url', 'junit', 'sarif', 'port', 'tag', 'iso', 'tail', 'head-start', 'tick', 'repo', 'script', 'with', 'accept-spec-fail', 'accept-check-fail', 'parallel', 'ctx', 'reason', 'minutes', 'max-wait', 'hold', 'cut', 'n', 'synthetic', 'loop', 'viewport', 'wait', 'steps', 'scale', 'marks', 'crop', 'threshold', 'baseline', 'accept', 'until', 'by', 'edit', 'budget', 'more']);
   for (const f of ['on', 'pull']) VALUE_FLAGS.add(f); // fleet-hooks
   const dd = argv.indexOf('--');
   const tail = dd >= 0 ? argv.slice(dd + 1) : [];
@@ -3950,7 +3961,8 @@ async function main(argv) {
       const metas = tasks.map(t => { try { return { ...parseTask(fs.readFileSync(t, 'utf8')).meta, name: path.basename(t, '.md') }; } catch { return null; } }).filter(Boolean);
       const rw = park.routingWarning(metas, cfg.routing?.testPaths || []);
       if (rw) console.log(rw);
-      const dirs = [...new Set(tasks.map(t => path.dirname(t)))];
+      try { for (const w of dledger.lintTypes(metas.map(m => ({ name: m.name, meta: m })))) console.log('warning: ' + w); } catch {}
+      const dirs =[...new Set(tasks.map(t => path.dirname(t)))];
       if (flag('park') && !dirs.every(park.isParked)) {
         const refuse = park.parkRefusal(root, dirs, +(cfg.park?.maxWaves ?? 6));
         if (refuse) { console.log(refuse); return 1; }
@@ -3972,7 +3984,8 @@ async function main(argv) {
     cfg._startAfterWindow = cfg.autoStart !== false && (fleet.enabled(cfg) ? fleet.allModelWindowsClosed(cfg, HOME) : service.phase !== 'open');
     if (cfg._startAfterWindow) console.log(`LC tasks will queue: ${service.reason || 'all model PCs are outside their availability policy'}`);
     else if (!(await isUp(cfg))) {
-      if (cfg.autoStart === false || !(await startServer(cfg, true))) { await health(cfg, false); return 1; }
+      if (cfg.autoStart !== true) { console.log(serverDownMsg(cfg)); return 1; }
+      if (!(await startServer(cfg, true))) { await health(cfg, false); return 1; }
       await openGuiOnce(); // this command started the model server: the dashboard opens like with `lc start`
     }
     if (flag('chain') && args.length > 1) {
@@ -4119,6 +4132,9 @@ async function main(argv) {
     }
     return 0;
   }
+  if (cmd === 'sum') return (await import('./summaries.mjs')).main({ cfg, root: repoRoot(path.resolve(flag('root', process.cwd()))), flag, args, home: HOME, coordOpts, isUp }); // orientation summaries (deterministic unless summaries.enabled)
+  if (cmd === 'state') return (await import('./statecompact.mjs')).main({ cfg, flag, args }); // state-file compaction (check/archive/shrink/apply; brief 305)
+  if (cmd === 'brief') return (await import('./broker.mjs')).main({ cfg, root: repoRoot(path.resolve(flag('root', process.cwd()))), flag, args }); // context broker prototype (off by default)
   if (cmd === 'where') {
     // Synchronous locate (replaces source reads by leads): path:line + the matching line, max 25 hits.
     const re = args[0]; if (!re) { console.log('usage: lc where <regex> [path...]'); return 2; }
@@ -4187,6 +4203,7 @@ async function main(argv) {
     // the local model as the lead's draft: it reads the code so the lead does not. ask -> short answer; plan -> draft task files.
     const root = repoRoot(path.resolve(flag('root', process.cwd())));
     ensureLcDir(root);
+    if (!(await isUp(cfg)) && cfg.autoStart !== true) { console.log(serverDownMsg(cfg)); return 1; }
     const text = args.join(' ').trim();
     if (!text) { console.log(cmd === 'ask' ? 'usage: lc ask "<question about the repo>" [--agent N]' : 'usage: lc plan "<goal>" --wave <dir> [--agent N]'); return 1; }
     const dir = path.join(root, '.lc', cmd === 'ask' ? 'asks' : 'plans');
@@ -4266,7 +4283,8 @@ async function main(argv) {
     console.log('last lines:\n  ' + lines.filter(l => l.trim()).slice(-12).map(l => l.slice(0, 220)).join('\n  '));
     if (typeof flag('junit') === 'string') { try { console.log('junit: ' + kit.junitSummary(junitFrom(path.resolve(root, flag('junit'))))); } catch (e) { console.log('junit: ' + e.message); } }
     if (typeof flag('sarif') === 'string') { try { console.log('sarif: ' + kit.sarifSummary(kit.parseSarif(fs.readFileSync(path.resolve(root, flag('sarif')), 'utf8')))); } catch (e) { console.log('sarif: ' + e.message); } }
-    if (flag('explain') && code !== 0) {
+    if (flag('explain') && code !== 0 && !(await isUp(cfg)) && cfg.autoStart !== true) console.log('\n' + serverDownMsg(cfg).replace('ERROR: ', 'no local explanation: ')); // the command itself ran; only the explanation needs the server
+    else if (flag('explain') && code !== 0) {
       const dir = path.join(root, '.lc', 'asks');
       fs.mkdirSync(dir, { recursive: true });
       const f = path.join(dir, `${path.basename(log, '.log')}-explain.md`);
@@ -4654,7 +4672,7 @@ async function main(argv) {
       const q = secQueuePath(root);
       if (flag('pending')) { try { rels = [...rels, ...JSON.parse(fs.readFileSync(q, 'utf8'))]; } catch {} }
       if (!rels.length) { console.log('nothing to do'); return 0; }
-      if (!(await isUp(cfg)) && !(await startServer(cfg, true))) { console.log('local model is not running'); return 1; }
+      if (!(await isUp(cfg)) && (cfg.autoStart !== true || !(await startServer(cfg, true)))) { console.log(serverDownMsg(cfg)); return 1; }
       const done = await runSectioner(cfg, root, [...new Set(rels)]);
       if (flag('pending')) { let cur = []; try { cur = JSON.parse(fs.readFileSync(q, 'utf8')); } catch {} fs.writeFileSync(q, JSON.stringify(cur.filter(x => !done.includes(x) && fs.existsSync(path.join(root, x)) && sectionNeeds(normEol(fs.readFileSync(path.join(root, x), 'utf8')), o).need))); }
       return 0;
@@ -4818,6 +4836,7 @@ async function main(argv) {
     if (!agents.length) console.log('no agents on this workboard');
     return warn ? 5 : 0;
   }
+  if (cmd === 'stats' && flag('draft')) return dledger.draftCli({ home: HOME, flag, parse: parseTask });
   if (cmd === 'stats') return lcstats.statsCli({ home: HOME, flag, cap: coordOpts(cfg).cap });
   if (cmd === 'load') {
     const l = coord.loadSummary(HOME, coordOpts(cfg));
@@ -4928,11 +4947,14 @@ async function main(argv) {
       snapshotClaims(root, agent, args);
       console.log(`${agent} now holds: ${args.join(', ')}`);
     } else if (cmd === 'release') {
+      let relAudit = null; // draft ledger (brief 304): audit BEFORE the ledger/baseline are deleted below
+      if (flag('all')) { try { relAudit = auditAgent(root, await coord.updateBoard(root, HOME, opts, b => b), agent); } catch {} }
       const n = await coord.updateBoard(root, HOME, opts, b => {
         const k = coord.releaseIn(b, agent, flag('all') ? null : args);
         if (flag('all') && b.ledger) delete b.ledger[agent];
         return k;
       });
+      if (flag('all')) dledger.recordRelease(HOME, root, agent, relAudit, parseTask);
       if (flag('all')) fs.rmSync(coord.baselineDir(root, agent), { recursive: true, force: true });
       console.log(`${agent} released ${n} claim(s)`);
     } else {

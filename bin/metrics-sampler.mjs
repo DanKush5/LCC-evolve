@@ -42,6 +42,23 @@ export function rollingWindow({ windowMs = 5000, now = Date.now } = {}) {
       return c
     },
     size() { prune(); return samples.length },
+    // Per-sample stats over samples with t >= since that carry ALL of keys (never mixes samples that lack a key).
+    // Returns { n, last (newest sample t), mean: {key: mean}, ratio: mean of v[a]/v[b] per sample } or null.
+    stats(keys, since = 0, ratioOf = null) {
+      prune()
+      const use = samples.filter((s) => s.t >= since && keys.every((k) => k in s.v))
+      if (!use.length) return null
+      const mean = {}
+      for (const k of keys) mean[k] = use.reduce((a, s) => a + s.v[k], 0) / use.length
+      let ratio = null
+      if (ratioOf) {
+        const [a, b] = ratioOf
+        const r = use.filter((s) => s.v[b] > 0).map((s) => s.v[a] / s.v[b])
+        if (r.length) ratio = r.reduce((x, y) => x + y, 0) / r.length
+      }
+      return { n: use.length, last: use[use.length - 1].t, mean, ratio }
+    },
+    clear() { samples.length = 0 },
     rate(key) { return sumOf(key) / (windowMs / 1000) },
     windowMs,
     prune() { prune() }
@@ -232,15 +249,19 @@ export function createSampler({
     return tokens
   }
 
-  function read() {
+  function read({ since = 0 } = {}) {
     if (!started) start()
+    // VRAM per sample (used/total of the SAME sample; samples without a total are skipped), never mean(used)/mean(total)
+    const vs = win.stats(['vramUsedMB', 'vramTotalMB'], since, ['vramUsedMB', 'vramTotalMB'])
     const elapsedSec = Math.max(1, Math.min(win.windowMs, clock() - startedAt) / 1000)
     const total = win.sum('tokens')
     return {
       tps: total > 0 ? total / elapsedSec : 0,
       gpuPct: win.mean('gpuPct'),
-      vramUsedMB: win.mean('vramUsedMB'),
-      vramTotalMB: win.mean('vramTotalMB'),
+      vramUsedMB: vs ? vs.mean.vramUsedMB : null,
+      vramTotalMB: vs ? vs.mean.vramTotalMB : null,
+      vramPct: vs && vs.ratio != null ? vs.ratio * 100 : null,
+      vramAt: vs ? vs.last : null,
       powerW: win.mean('powerW'),
       windowMs: win.windowMs,
       samples: win.size(),
@@ -252,7 +273,9 @@ export function createSampler({
     return { tokenTotal: win.sum('tokens'), tokensInWindow: win.sum('tokens'), ticks, samples: win.size(), gpuSamples: win.count('gpuPct') }
   }
 
-  return { start, stop, tick, read, raw }
+  function reset() { win.clear() }
+
+  return { start, stop, tick, read, raw, reset }
 }
 
 /** One shared sampler per home (keyed by home dir). */
@@ -277,6 +300,11 @@ export function getSharedSampler(home, cfg) {
     samplers.set(key, s)
   }
   return s
+}
+
+/** Drop the pre-restart samples of every in-process shared sampler. */
+export function resetSharedSamplers() {
+  for (const s of samplers.values()) s.reset()
 }
 
 /** Stop every shared sampler. */

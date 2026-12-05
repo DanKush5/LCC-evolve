@@ -161,6 +161,11 @@ export function totalDecodeTpsFromLog(text, windowMs = 6000) {
  * @param {string} text - log text
  * @returns {{ctxExceeded: number, kvAdmissionFailures: number}}
  */
+/** CUDA error / OOM lines in a chunk of server log text. */
+export function countCudaErrors(text) {
+  return (text.match(/CUDA error|out of memory|cudaMalloc failed|ggml_cudaw*.*(failed|error)/gi) || []).length
+}
+
 export function countLogHits(text) {
   const ctxExceeded = (text.match(/\bexceeds the available context size\b/g) || []).length
   const kvAdmissionFailures = (text.match(/failed to find a memory slot/gi) || []).length +
