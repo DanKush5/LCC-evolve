@@ -84,10 +84,10 @@ test('applyHard: only HIGH runs the hard suite; below highHard demotes to medium
 });
 
 // measureDetailed with a mocked fetch + mocked eval runner: writes fake cards, no server, no model.
-function mockMeasure(rates, hardScore) {
+function mockMeasure(rates, hardScore, entry = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mcap-m-'));
   fs.mkdirSync(path.join(home, 'config'), { recursive: true }); fs.mkdirSync(path.join(home, 'eval', 'cards'), { recursive: true });
-  fs.writeFileSync(path.join(home, 'config', 'models.json'), JSON.stringify({ m1: { file: 'M1.gguf' } }));
+  fs.writeFileSync(path.join(home, 'config', 'models.json'), JSON.stringify({ m1: { file: 'M1.gguf', ...entry } }));
   const card = (l, rate, extra) => fs.writeFileSync(path.join(home, 'eval', 'cards', l + '.json'), JSON.stringify({ total: { n: 10, pass: Math.round(rate * 10) }, jobs: extra || {} }));
   card('haiku-v2', 1); card('haiku-long', 1);
   const calls = [];
@@ -122,4 +122,16 @@ test('measureDetailed: a model that is not HIGH skips the hard suite (hard: null
   assert.deepEqual(m.calls, ['core:low', 'long:off', 'long:high']);
   assert.equal(r.capability, 'medium'); assert.equal(r.measured.hard, null); assert.equal(r.measured.demoted, false);
   assert.equal(readCatalog(m.home).m1.measured.hard, null);
+});
+test("measureDetailed: thinkPolicy 'off' never runs a thinking level (core off, no long-high, hard off)", async () => {
+  const m = mockMeasure({ core: 1, 'long-off': 0.9 }, 0.8, { thinkPolicy: 'off' });
+  const r = await withServer(() => measureDetailed({ home: m.home, cfg: {}, flags, log: () => {}, run: m.run }));
+  assert.deepEqual(m.calls, ['core:off', 'long:off', 'hard:off']);
+  assert.equal(r.capability, 'high'); assert.equal(r.measured.longHigh, null); assert.equal(r.measured.thinkPolicy, 'off'); assert.equal(r.measured.hardThink, 'off');
+});
+
+test("v5Opts: catalogue thinkPolicy 'off' forces loopV5.writerThink false; other models keep the default", async () => {
+  const { v5Opts } = await import('../bin/loopv5.mjs');
+  assert.equal(v5Opts({ thinkPolicy: 'off', loopV5: { writerThink: true } }).writerThink, false);
+  assert.equal(v5Opts({}).writerThink, true);
 });

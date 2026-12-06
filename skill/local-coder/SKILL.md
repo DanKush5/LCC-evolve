@@ -47,6 +47,7 @@ You are the ORCHESTRATOR and the only one who sees the project. The worker is a 
 - Claims, the workboard, big files, `#region` labels: ref/REGIONS.md
 - Commands and flags, waiting syntax, queue/load, server/watch, `lc know`, repo memory: ref/LC-COMMANDS.md
 - VMs, browser/mock/vision/sim tests, red team: ref/VMS-BROWSER.md, TESTING-PLAYBOOK.md, skills `test-vms`, `redteam`
+- RUN-AND-REVISE (owner rule 2026-12-06): the local model's own code and tests run INSIDE a leased lc VM (only Claude agents manage the lifecycle; the VMs are the model's playground). Never run model-written code unrestricted on the host. Give workers an execution tool in a VM so they can run, see errors and fix before hand-off (skill `test-vms`).
 - In-depth QA of a whole product (what to test, charters, findings ledger, qa cards for the local model, ui-audit): skill `qa` (../qa/SKILL.md)
 - Final report, handoff: ref/HANDOFF-REPORT.md
 - Large job: MANAGER.md

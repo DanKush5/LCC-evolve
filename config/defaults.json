@@ -62,6 +62,7 @@
   "requestTimeoutSec": 10800,
   "broker": { "enabled": false, "budget": 1500, "timeoutS": 120 },
   "summaries": { "enabled": false, "ignore": ["App.before-fire.tsx", "tools/llm-qa/runtime/**"], "maxFill": 4, "kvHeadroomPct": 30, "callTimeoutS": 90, "ctxTokens": 8000, "dailySlotHours": 2, "debounceMin": 10, "packBudget": 2000 },
+  "harnessEval": { "maxPassbacks": 2 },
   "autoRepair": 1,
   "coordination": {
     "maxActiveTasks": "auto",
@@ -436,5 +437,11 @@
     "highLong": 0.8,
     "mediumCore": 0.6,
     "highHard": 0.6
+  },
+  "modelJudge": {
+    "judge": "sonnet",
+    "judgeWeight": 0.5,
+    "wasteTok": 1000,
+    "wasteQuality": 0.6
   }
 }

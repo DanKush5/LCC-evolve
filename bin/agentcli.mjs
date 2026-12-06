@@ -14,6 +14,9 @@ export function resolveAgent(role, cfg) {
 // Build CLI args for the specified harness and tools mode
 export function buildArgs({ harness, model, tools, commands, maxTurns, maxBudgetUsd }) {
   if (harness === 'claude-code') {
+    if (tools === 'judge') { // lean tool-free call (~0.7k context tokens instead of ~46k): eval/judge.mjs
+      return ['-p', '--model', model, '--output-format', 'json', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config', '--setting-sources', '', '--tools', '', '--system-prompt', 'You are a precise grader. Reply exactly in the format you are asked for.'];
+    }
     if (tools === 'none') {
       return ['-p', '--model', model, '--output-format', 'json'];
     } else if (tools === 'verifier') {

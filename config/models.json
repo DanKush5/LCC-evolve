@@ -70,9 +70,10 @@
     "sizeGB": 23.4,
     "minVramGB": 12,
     "thinking": true,
+    "thinkPolicy": "off",
     "maxCtxPerSlot": 49152,
     "server": {
-      "reasoningBudget": 3000,
+      "reasoningBudget": 0,
       "runtime": "runtime/llama-b13016",
       "extraArgs": [
         "--lazy-mode",

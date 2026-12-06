@@ -57,6 +57,7 @@ export function loadConfig() {
   const cfg = cfgm.resolveConfig({ home: HOME });
   const keyFile = path.resolve(HOME, cfg.apiKeyFile);
   cfg.apiKey = fs.existsSync(keyFile) ? fs.readFileSync(keyFile, 'utf8').trim() : '';
+  cfg.thinkPolicy = String(cfgm.readCatalog(HOME)[cfg.server?.modelId]?.thinkPolicy || ''); // 'off' = this model never thinks (owner rule: the time cost is not worth it); loops and roles cannot turn it on
   cfg.baseUrl = process.env.LC_BASE_URL || `http://${cfg.server.host}:${cfg.server.port}`;
   // LC_CFG='{"cleanFinal":false,"explore":{"dedupe":false}}': per-process overrides (A/B runs of loop knobs); objects merge one level deep
   if (process.env.LC_CFG) { try { for (const [k, v] of Object.entries(JSON.parse(process.env.LC_CFG))) cfg[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(cfg[k] || {}), ...v } : v; } catch {} }
@@ -2578,7 +2579,7 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
   if (exp.errors.length) return save(p, { task: taskFile, role: meta.role, status: 'ERROR', error: exp.errors.join('; ') });
   meta.explore = (meta.explore || (cfg.explore?.defaultOn ? 'on' : 'off')).toLowerCase();
   if (cfg._v3) meta.check = 'off'; // loop v3: checks run in the verifier's scratch copy, not in the writer's loop
-  const tk = decideThink(meta, roleCfg, body);
+  const tk = cfg.thinkPolicy === 'off' ? { think: false, why: 'model policy: never think' } : decideThink(meta, roleCfg, body);
   meta._think = tk.think;
   let system = lv2.rolePrompt(HOME, cfg, meta.role);
   const qaC = qa.compose(HOME, root, meta, system); system = qaC.system; // QA cards appended after the role prompt
@@ -2773,7 +2774,7 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
           // CLEAN closing call (loop tuner 2026-11-10): after ~15-25 tool turns the model keeps emitting tool-call markup even with
           // tools off (10+ NO_EDITS). Rebuild the conversation as brief + deduped reads + instruction and ask once more.
           const fin = ctx.finalMessages(rawView(), { allow: meta.allow, maxChars: cfg.explore.digestChars || 40000 });
-          const fm = { ...meta, _think: cfg.finalThink === 'same' ? meta._think : (cfg.finalThink === 'on') };
+          const fm = { ...meta, _think: cfg.thinkPolicy === 'off' ? false : cfg.finalThink === 'same' ? meta._think : (cfg.finalThink === 'on') };
           let cm = fin.messages, extra = '';
           f = await chat(cfg, cm, roleCfg, fm, null);
           add(f);
@@ -2840,7 +2841,7 @@ async function runTaskInner(cfg, taskFile, root, agent = 'main', ropts = {}) {
     first.blocks = ctx.mergeBlocks([], first.blocks); // runaway repetition (the same block 50-100 times) collapses to its unique blocks
     const instruction = first.blocks.length ? ctx.continuationRequest(first.blocks, 'Plain text, no tool calls. ') : 'Your previous answer was cut off at the output limit before any edit block was complete. Be compact: small SEARCH hunks (never a whole file in SEARCH), shortest correct code, plain text blocks (no JSON, no tool calls), then NOTES.';
     const fin = ctx.finalMessages(rawView(), { allow: meta.allow, maxChars: cfg.explore?.digestChars || 40000, instruction });
-    const f2 = await chat(cfg, fin.messages, roleCfg, { ...meta, _think: cfg.finalThink === 'same' ? meta._think : (cfg.finalThink === 'on') }, null);
+    const f2 = await chat(cfg, fin.messages, roleCfg, { ...meta, _think: cfg.thinkPolicy === 'off' ? false : cfg.finalThink === 'same' ? meta._think : (cfg.finalThink === 'on') }, null);
     add(f2);
     const second = parseEdits(ctx.salvageText(f2.content));
     const merged = ctx.mergeBlocks(first.blocks, second.blocks);
@@ -4938,7 +4939,7 @@ async function main(argv) {
   }
   if (cmd === 'tier') {
     const { activeTier, tierReadLine } = await import('./tier.mjs'); const t = activeTier(cfg, cfgm.readCatalog(HOME));
-    console.log(`capability: ${t.tier} (${t.from})\n${tierReadLine(t.tier)}\nmeasure a running model: lc model measure [--model id] [--force]`); return 0;
+    console.log(`capability: ${t.tier} (${t.from})\n${tierReadLine(t.tier)}\nmeasure a running model: lc model measure [--model id] [--force] [--no-judge] [--judge sonnet|haiku|opus]`); return 0;
   }
   if (cmd === 'model' && args[0] === 'measure') { const { measure } = await import('./modelcap.mjs'); return measure({ home: HOME, cfg, flags, node: process.execPath }); }
   if (cmd === 'claim' || cmd === 'release' || cmd === 'board') {

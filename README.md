@@ -67,6 +67,10 @@ Optional, all OFF by default: `lc sum <path>|--map <dir>|--pack <brief.md>` (ori
 
 Hyper-V VMs via `setup/vm.ps1` (requires elevated PowerShell). See `vm/README.md`. Needed for red team and browser testing.
 
+## Harness-mode experiment (eval only)
+
+`node eval/harness.mjs run --arm 1,2,3,4,5,6 --reps 2 --label h --exec vm --vms ev1,ev2 --conc 3` measures whether letting the local worker RUN its code (inside leased lc VMs; `--exec host` uses a permission-restricted Node child instead) and revise, with a reviewer or an independent tester, beats one-shot. Every loop is capped at `harnessEval.maxPassbacks` (default 2). `node eval/harness.mjs probe --n 3` checks concurrent decode speed; the run aborts on a speed collapse (VRAM spill). Models with `thinkPolicy: "off"` in `config/models.json` never think. Results and the recommended default arm: `MODEL-EVAL.md`. Nothing in the normal worker path uses this yet.
+
 ## Security Notes
 
 - Server binds to `127.0.0.1` with an API key in `secrets/` and runs offline

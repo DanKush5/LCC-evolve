@@ -46,6 +46,7 @@ Rules:
 1. Always `lc vm status` first and respect its verdict; never ask to raise limits to get around a refusal.
 2. Only {{HARNESS}} agents (and the human) manage VMs; the local model only works inside a VM leased to its agent
    (`lc vm open <name> --agent <agent>`, task with `vm: <name>`, role `vmtest`, `browsertest` or `attacker`).
+   PURPOSE: the VMs are the LOCAL MODEL's playground. Only the LIFECYCLE (create/start/stop/destroy/lease) is reserved to {{HARNESS}} agents; the VMs exist so the local model can do anything it needs inside them: run and revise its own code and tests, run browsers, scan, attack (no network, no GPU, clean checkpoint). {{HARNESS}} agents themselves have no need for VMs. Never execute local-model-written code on the host unrestricted: use a leased VM (default executor for run-and-revise loops and eval harness runs); a host-restricted executor (Node `--permission`, sandbox dir only, no network, no child processes, scrubbed env) is only a defence for graders that must run on the host.
 3. Files move with `lc vm copy-in/copy-out` (or the browsertest task flow) only.
 4. Destroy or stop VMs you created when the work is done (`lc vm close`, `lc vm stop`/`destroy`); check `lc vm status`.
 5. When printing guest file contents, filter out secrets (count matches instead of printing answer files etc.).

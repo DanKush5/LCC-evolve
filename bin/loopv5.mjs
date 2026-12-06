@@ -10,7 +10,7 @@ export const V5_DEFAULTS = {
   // brief 208: writer budget nudge; Haiku cap (rewrite-class drafts go straight to the lead; per-group turn/cost caps, 0 = off)
   budgetNudge: true, budgetNudgeFrac: 0.67, haikuRewriteSkip: true, rewriteTinyLines: 8, rewriteTinyDoneItems: 3, rewriteFailRatio: 0.6, rewriteTypeErrors: 25, groupMaxTurns: 40, groupMaxBudgetUsd: 0.25, writerThink: true,
 };
-export const v5Opts = cfg => ({ ...V5_DEFAULTS, ...((cfg && cfg.loopV5) || {}) });
+export const v5Opts = cfg => ({ ...V5_DEFAULTS, ...((cfg && cfg.loopV5) || {}), ...(cfg && cfg.thinkPolicy === 'off' ? { writerThink: false } : {}) }); // thinkPolicy 'off' (catalogue) wins over loopV5.writerThink
 export const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 3) + '...' : t; };
 
 // ---------- writer budget nudge (brief 208) ----------

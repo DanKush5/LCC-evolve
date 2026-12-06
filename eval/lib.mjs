@@ -29,14 +29,27 @@ export function json(text) {
   }
   return null;
 }
+// Run ONE node entry file inside `dir` under Node's permission model (verified by test/sandbox.test.mjs on this node): fs read AND write
+// limited to dir, no child processes, no workers, no addons, no network (--allow-net not given), no imports from outside dir. The child env is
+// scrubbed (no keys/tokens: only what node needs), cwd = dir, V8 heap capped, hard timeout (+ taskkill of the tree), output capped at 1 MB.
+// Model-written code is only ever executed through this function. Remaining open: CPU use within the timeout, disk filling inside dir (a temp dir
+// deleted afterwards), and reading node's own install files is not needed so it is not granted. -> {status, out, timedOut}
+export function sandboxExec(dir, entry, args = [], timeoutMs = 15000) {
+  const d = path.resolve(dir);
+  const env = { PATH: process.env.PATH || '', SystemRoot: process.env.SystemRoot || '', TEMP: d, TMP: d, NODE_OPTIONS: '' };
+  const r = spawnSync(NODE, ['--permission', '--allow-fs-read=' + d, '--allow-fs-write=' + d, '--max-old-space-size=256', entry, ...args], { cwd: d, env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1 << 20, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const timedOut = r.status === null && (r.error?.code === 'ETIMEDOUT' || r.signal === 'SIGKILL');
+  if (r.status === null && r.pid) { try { spawnSync('taskkill', ['/PID', String(r.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch {} }
+  return { status: r.status === null ? 124 : r.status, out: ((r.stdout || '') + (r.stderr || '')).slice(0, 1500), full: (r.stdout || '') + (r.stderr || ''), timedOut };
+}
 // Run files in a scratch dir: files = {name: content}; entry = file to run with node. -> {code, out}
 export function runNode(files, entry, timeoutMs = 15000) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-eval-'));
   try {
     fs.writeFileSync(path.join(d, 'package.json'), '{"type":"module"}');
-    for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(d, n), c);
-    const r = spawnSync(NODE, [entry], { cwd: d, encoding: 'utf8', timeout: timeoutMs, windowsHide: true });
-    return { code: r.status === null ? 124 : r.status, out: ((r.stdout || '') + (r.stderr || '')).slice(0, 1500) };
+    for (const [n, c] of Object.entries(files)) { const p = path.resolve(d, n); if (!p.startsWith(d)) continue; fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c); }
+    const r = sandboxExec(d, entry, [], timeoutMs);
+    return { code: r.status, out: r.out };
   } finally { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
 }
 // SEARCH/REPLACE blocks (aider style). Every SEARCH must match exactly once. -> {ok, text, error}

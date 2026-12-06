@@ -74,8 +74,10 @@ export async function localCall(spec, prompt, { home = HOME, timeoutMs, fetchImp
     const j = await res.json();
     const text = String(j.choices?.[0]?.message?.content ?? '').trim();
     const u = j.usage || {};
+    const rc = j.choices?.[0]?.message?.reasoning_content; // thinking tokens: server count when given, else ~3.5 chars/token of the reasoning text
+    const thinkTok = u.completion_tokens_details?.reasoning_tokens ?? (rc ? Math.ceil(String(rc).length / 3.5) : 0);
     if (!text) return { ok: false, error: 'local backend returned an empty answer', usage: { input: u.prompt_tokens || 0, cacheRead: 0, cacheWrite: 0, output: u.completion_tokens || 0 } };
-    return { ok: true, text, usage: { input: u.prompt_tokens || 0, cacheRead: 0, cacheWrite: 0, output: u.completion_tokens || 0 }, cost: 0, turns: 1, local: true, seconds: Math.round((Date.now() - t0) / 1000) };
+    return { ok: true, text, usage: { input: u.prompt_tokens || 0, cacheRead: 0, cacheWrite: 0, output: u.completion_tokens || 0 }, cost: 0, turns: 1, local: true, thinkTok, seconds: Math.round((Date.now() - t0) / 1000) };
   } catch (e) {
     return { ok: false, error: `local backend ${e.name === 'AbortError' ? 'timed out' : String(e.message || e)}` };
   } finally { clearTimeout(t); }
